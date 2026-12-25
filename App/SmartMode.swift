@@ -18,6 +18,7 @@ extension Edit {
 private struct SmartOptions: View {
     @Binding var tone: AutoTone
     var active = true
+    var prefix = "smart-"
 
     var body: some View {
         VStack(spacing: 8) {
@@ -37,7 +38,7 @@ private struct SmartOptions: View {
                         .background(selected ? Palette.gold : Color.clear, in: RoundedRectangle(cornerRadius: 9))
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                .accessibilityIdentifier("smart-" + item.rawValue.lowercased())
+                .accessibilityIdentifier(prefix + item.rawValue.lowercased())
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }.background(Palette.tile, in: RoundedRectangle(cornerRadius: 9))
@@ -94,7 +95,7 @@ struct SmartBatch: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
-                SmartOptions(tone: $tone)
+                SmartOptions(tone: $tone, prefix: "batch-")
                 Toggle("Recover low light", isOn: Binding(get: { tone.lowLight == true },
                     set: { tone.lowLight = $0 ? true : nil })).frame(minHeight: 44)
                 HStack {

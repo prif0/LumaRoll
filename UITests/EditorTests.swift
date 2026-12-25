@@ -40,7 +40,8 @@ final class EditorTests: XCTestCase {
         capture("26-Smart")
         hit("smart-batch")
         hit("smart-all")
-        hit("smart-bold")
+        hit("batch-bold")
+        XCTAssertTrue(app.buttons["batch-bold"].isSelected)
         waitUntilEnabled(app.buttons["smart-apply"])
         capture("27-Batch")
         hit("smart-apply")
@@ -91,6 +92,13 @@ final class EditorTests: XCTestCase {
         if !withPhoto { capture("06-Import") }
         XCTAssertTrue(ready, "The seeded video must be accessible in the picker")
         tapPickerTile(clip)
+        // The Photos onboarding header can move the grid during its first layout.
+        let selectedClip = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: clip)
+        if XCTWaiter.wait(for: [selectedClip], timeout: 3) != .completed && !clip.isSelected {
+            tapPickerTile(clip)
+        }
+        let confirmedClip = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: clip)
+        XCTAssertEqual(XCTWaiter.wait(for: [confirmedClip], timeout: 6), .completed)
         if withPhoto {
             let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
             XCTAssertTrue(photo.waitForExistence(timeout: 6))
@@ -102,6 +110,7 @@ final class EditorTests: XCTestCase {
         let add = app.buttons.matching(NSPredicate(format: "identifier == 'Add' OR label == 'Add' OR label == 'Done' OR label == 'Open'")).firstMatch
         if !add.waitForExistence(timeout: 6) { attachTree("Selection") }
         XCTAssertTrue(add.exists)
+        waitUntilEnabled(add)
         add.tap()
         let play = app.buttons["play"]
         if !play.waitForExistence(timeout: 18) { attachTree("Import outcome") }

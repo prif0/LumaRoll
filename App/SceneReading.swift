@@ -43,8 +43,29 @@ struct SceneReading: Codable, Equatable {
     static let middle = CGRect(x: 0.26, y: 0.24, width: 0.48, height: 0.52)
 
     // Vision uses normalized coordinates with a lower-left origin, like Core Image.
+    // Vision can block while iOS prepares its resources. Keep one request in
+    // flight and keep measuring light and color even when it is unavailable.
+    private static let visionSlot = DispatchSemaphore(value: 1)
+    private final class Detection: @unchecked Sendable {
+        let ready = DispatchSemaphore(value: 0)
+        // Published once by the worker and read only after a successful wait.
+        var result: (Focus, CGRect) = (.center, SceneReading.middle)
+    }
+
     private static func locate(_ image: CIImage) -> (Focus, CGRect) {
-        guard let bitmap = try? Images.bitmap(image) else { return (.center, middle) }
+        guard let bitmap = try? Images.bitmap(image),
+              visionSlot.wait(timeout: .now()) == .success else { return (.center, middle) }
+        let detection = Detection()
+        DispatchQueue.global(qos: .userInitiated).async {
+            detection.result = detect(bitmap)
+            visionSlot.signal()
+            detection.ready.signal()
+        }
+        guard detection.ready.wait(timeout: .now() + 2.5) == .success else { return (.center, middle) }
+        return detection.result
+    }
+
+    private static func detect(_ bitmap: CGImage) -> (Focus, CGRect) {
         let handler = VNImageRequestHandler(cgImage: bitmap, options: [:])
         let faces = VNDetectFaceRectanglesRequest()
         if (try? handler.perform([faces])) != nil,

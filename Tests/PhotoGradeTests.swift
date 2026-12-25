@@ -344,6 +344,40 @@ final class PhotoGradeTests: XCTestCase {
         XCTAssertEqual(Channel.sample(subject.warning, at: high), .red)
     }
 
+    func testMatchPhotoStrengthAndColorOnly() throws {
+        let source = try Images.load(photo("astronaut"), maxSide: 420)
+        let start = PaletteReading(source)
+        let meter = PhotoMeter.analyze(source)
+        let matchSelf = ReferenceGrade(source: start, reference: start)
+        let base = Edit(look: "Capri", crop: Crop(aspect: .square), design: Design(text: "Keep"))
+        XCTAssertEqual(matchSelf.apply(base, meter: meter, percent: 100, includeLight: true), base)
+        var examples = [CIImage](), labels = [String]()
+        for referenceName in ["coffee", "rocket"] {
+            let target = try Images.load(photo(referenceName), maxSide: 420)
+            let reference = PaletteReading(target)
+            let grade = ReferenceGrade(source: start, reference: reference)
+            XCTAssertEqual(grade.apply(base, meter: meter, percent: 0, includeLight: true), base)
+            let color = grade.apply(base, meter: meter, percent: 100, includeLight: false)
+            XCTAssertEqual(color[.exposure], 0)
+            XCTAssertEqual(color[.shadows], 0)
+            XCTAssertEqual(color.crop, base.crop)
+            XCTAssertEqual(color.design, base.design)
+            XCTAssertEqual(color.look, base.look)
+            let full = grade.apply(Edit(), meter: meter, percent: 100, includeLight: true)
+            let half = grade.apply(Edit(), meter: meter, percent: 50, includeLight: true)
+            XCTAssertEqual(full[.warmth], 2 * half[.warmth], accuracy: 1)
+            XCTAssertLessThanOrEqual(abs(full[.warmth]), 28)
+            XCTAssertGreaterThan(full[.warmth] * (reference.temperature - start.temperature), 0)
+            XCTAssertLessThanOrEqual(abs(full[.orange].hue), meter.scene?.focus == .face ? 5 : 22)
+            let matched = try render(source, meter, full)
+            let result = PaletteReading(matched)
+            XCTAssertLessThan(abs(result.temperature - reference.temperature), abs(start.temperature - reference.temperature))
+            examples.append(contentsOf: [target, source, matched])
+            labels.append(contentsOf: ["Reference", "Original", "Match · 100%"])
+        }
+        try attach(examples, names: labels, columns: 3, title: "Match-examples")
+    }
+
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
         let pixels = [Double](repeating: 0.4, count: 72 * 72)
         XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)

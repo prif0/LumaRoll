@@ -200,6 +200,7 @@ struct Editor: View {
             if page == .compare { SplitReview() }
             else if page == .detail { DetailReview() }
             else if page == .saved { SavedLooks().modifier(StudioMessages()) }
+            else if page == .match { MatchPhoto() }
             else { VersionList().modifier(StudioMessages()) }
         }
         .alert("Save look", isPresented: $savingLook) {
@@ -287,6 +288,10 @@ struct Editor: View {
                 Button("My looks", systemImage: "books.vertical") {
                     studio.pausePlayback()
                     review = .saved
+                }
+                Button("Match photo", systemImage: "photo.on.rectangle") {
+                    studio.pausePlayback()
+                    review = .match
                 }
                 Button("Copy edits", systemImage: "doc.on.doc") { studio.clipboard = studio.edit; studio.flash("Edits copied") }
                 if let copy = studio.clipboard {

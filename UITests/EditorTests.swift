@@ -259,6 +259,25 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(app.buttons["export"].waitForExistence(timeout: 5))
     }
 
+    func testMatchPhotoAndUndo() {
+        hit("more")
+        hit("Match photo")
+        hit("match-sample")
+        let strength = app.sliders["match-strength"].firstMatch
+        XCTAssertTrue(strength.waitForExistence(timeout: 15))
+        strength.adjust(toNormalizedSliderPosition: 0.86)
+        hit("Color only")
+        hit("match-compare")
+        hit("match-compare")
+        let apply = app.buttons["apply-match"]
+        waitUntilEnabled(apply)
+        capture("23-Match")
+        apply.tap()
+        waitUntilEnabled(app.buttons["undo"])
+        hit("undo")
+        waitUntilEnabled(app.buttons["redo"])
+    }
+
     func testPlannerBatchAndRecipe() {
         hit("save-look")
         let field = app.alerts.textFields.firstMatch

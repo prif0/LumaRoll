@@ -22,6 +22,9 @@ jobs:
         run: bash Scripts/project.sh
       - name: Run rendering, persistence, audio, video and UI checks
         run: bash Scripts/test.sh
+      - name: Check compact iPhone with larger text and increased contrast
+        if: "!cancelled() && (success() || hashFiles('build/DerivedData/Build/Products/Debug-iphonesimulator/LumaRoll.app/LumaRoll') != '')"
+        run: bash Scripts/compact.sh
       - name: Capture test evidence
         if: always()
         run: |
@@ -30,6 +33,10 @@ jobs:
             xcrun xcresulttool get test-results summary --path build/Checks.xcresult > reports/summary.json || true
             xcrun xcresulttool get test-results tests --path build/Checks.xcresult > reports/tests.json || true
             xcrun xcresulttool export attachments --path build/Checks.xcresult --output-path reports/screens || true
+          fi
+          if [[ -d build/Compact.xcresult ]]; then
+            xcrun xcresulttool get test-results summary --path build/Compact.xcresult > reports/compact-summary.json || true
+            xcrun xcresulttool export attachments --path build/Compact.xcresult --output-path reports/compact-screens || true
           fi
       - name: Build and verify unsigned arm64 IPA
         run: bash Scripts/package.sh

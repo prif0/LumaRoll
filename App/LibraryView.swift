@@ -56,113 +56,143 @@ struct RollView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                controls
-                if !items.isEmpty {
-                    ScrollView {
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, project in
-                                if plan && !selecting {
-                                    tile(project, index: index).draggable(project.id.uuidString)
-                                        .dropDestination(for: String.self) { values, _ in
-                                            guard let value = values.first, let from = UUID(uuidString: value),
-                                                  items.contains(where: { $0.id == from }) else { return false }
-                                            studio.reorganize(from, project.id)
-                                            return true
-                                        }
-                                        .accessibilityAction(named: "Move earlier") { move(index, -1) }
-                                        .accessibilityAction(named: "Move later") { move(index, 1) }
-                                } else { tile(project, index: index) }
-                            }
-                        }.padding(.horizontal, 3)
+            rollContent
+                .background(Palette.base)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }.accessibilityIdentifier("roll-done")
                     }
-                    if selecting { batchActions }
-                    else if plan {
-                        Text("Drag to arrange the feed. Your Photos library stays unchanged.")
-                            .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
-                            .padding(.horizontal, 22).padding(.vertical, 15)
+                    ToolbarItem(placement: .principal) { rollsMenu }
+                    ToolbarItem(placement: .topBarTrailing) { ImportButton() }
+                }
+                .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $batch) {
+                    ExportView(items: batchItems, all: studio.projects, store: studio.store)
+                }
+                .alert(renaming ? "Rename roll" : "New roll", isPresented: $createRoll) {
+                    rollNameActions
+                }
+                .confirmationDialog("Remove the empty roll “\(title)”?", isPresented: $confirmEmptyRoll,
+                                    titleVisibility: .visible) {
+                    Button("Remove roll", role: .destructive) { studio.removeEmptyRoll() }
+                }
+                .confirmationDialog("Remove \(selected.count) from this roll?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                    Button("Remove projects", role: .destructive) {
+                        studio.delete(selected)
+                        selected.removeAll()
+                        selecting = false
                     }
-                } else {
-                    Spacer()
-                    ContentUnavailableView {
-                        Label("Empty roll", systemImage: "square.grid.3x3")
-                    } description: { Text("Choose photos and videos for this roll.") }
-                    actions: {
-                        ImportButton(extended: true)
-                        Button("Use sample") { studio.addSample() }.frame(minHeight: 44)
+                } message: {
+                    Text("This deletes their local copies and edits, including links from collages. Originals in Photos are untouched.")
+                }
+                .confirmationDialog("Apply copied edits to \(selected.count) items?",
+                                     isPresented: Binding(get: { pasteKind != nil }, set: { if !$0 { pasteKind = nil } }),
+                                     titleVisibility: .visible) {
+                    Button("Apply edits") {
+                        studio.paste(selected, exact: pasteKind == true)
+                        selected.removeAll()
+                        selecting = false
                     }
-                    Spacer()
-                }
-            }
-            .background(Palette.base)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("roll-done")
-                }
-                ToolbarItem(placement: .principal) {
-                    Menu {
-                        ForEach(studio.library.rolls) { roll in
-                            Button { selected.removeAll(); selecting = false; studio.pickRoll(roll.id) } label: {
-                                if roll.id == studio.library.rolls[studio.library.rollIndex].id {
-                                    Label(roll.name, systemImage: "checkmark")
-                                } else { Text(roll.name) }
-                            }
-                        }
-                        Divider()
-                        Button("New roll", systemImage: "plus") {
-                            renaming = false; rollName = ""; createRoll = true
-                        }
-                        Button("Rename roll", systemImage: "pencil") {
-                            renaming = true; rollName = title; createRoll = true
-                        }
-                        if items.isEmpty && studio.library.rolls.count > 1 {
-                            Button("Remove empty roll", systemImage: "trash", role: .destructive) {
-                                confirmEmptyRoll = true
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.caption.bold())
-                        }
-                    }.accessibilityLabel("Switch roll").accessibilityIdentifier("roll-menu")
-                }
-                ToolbarItem(placement: .topBarTrailing) { ImportButton() }
-            }.navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $batch) { ExportView(items: batchItems, all: studio.projects, store: studio.store) }
-            .alert(renaming ? "Rename roll" : "New roll", isPresented: $createRoll) {
-                TextField("Roll name", text: $rollName)
-                Button("Cancel", role: .cancel) { rollName = "" }
-                Button(renaming ? "Save" : "Create") {
-                    if renaming { studio.renameRoll(rollName) } else { studio.addRoll(rollName) }
-                    selecting = false
-                    selected.removeAll()
-                    rollName = ""
-                }.disabled(rollName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .confirmationDialog("Remove the empty roll “\(title)”?", isPresented: $confirmEmptyRoll,
-                                titleVisibility: .visible) {
-                Button("Remove roll", role: .destructive) { studio.removeEmptyRoll() }
-            }
-            .confirmationDialog("Remove \(selected.count) from this roll?", isPresented: $confirmDelete, titleVisibility: .visible) {
-                Button("Remove projects", role: .destructive) {
-                    studio.delete(selected)
-                    selected.removeAll()
-                    selecting = false
-                }
-            } message: {
-                Text("This deletes their local copies and edits, including links from collages. Originals in Photos are untouched.")
-            }
-            .confirmationDialog("Apply copied edits to \(selected.count) items?",
-                                 isPresented: Binding(get: { pasteKind != nil }, set: { if !$0 { pasteKind = nil } }),
-                                 titleVisibility: .visible) {
-                Button("Apply edits") {
-                    studio.paste(selected, exact: pasteKind == true)
-                    selected.removeAll()
-                    selecting = false
-                }
-            } message: { Text("Existing edits in this selection will be replaced. Each video keeps its own timing and audio settings.") }
+                } message: { Text("Existing edits in this selection will be replaced. Each video keeps its own timing and audio settings.") }
         }
+    }
+
+    private var rollContent: some View {
+        VStack(spacing: 0) {
+            controls
+            if items.isEmpty {
+                emptyRoll
+            } else {
+                projectsGrid
+                if selecting { batchActions }
+                else if plan {
+                    Text("Drag to arrange the feed. Your Photos library stays unchanged.")
+                        .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                        .padding(.horizontal, 22).padding(.vertical, 15)
+                }
+            }
+        }
+    }
+
+    private var projectsGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, project in
+                    gridCell(project, index: index)
+                }
+            }.padding(.horizontal, 3)
+        }
+    }
+
+    @ViewBuilder private func gridCell(_ project: Project, index: Int) -> some View {
+        if plan && !selecting {
+            tile(project, index: index)
+                .draggable(project.id.uuidString)
+                .dropDestination(for: String.self) { values, _ in drop(values, on: project.id) }
+                .accessibilityAction(named: "Move earlier") { move(index, -1) }
+                .accessibilityAction(named: "Move later") { move(index, 1) }
+        } else {
+            tile(project, index: index)
+        }
+    }
+
+    private func drop(_ values: [String], on target: UUID) -> Bool {
+        guard let value = values.first, let sourceID = UUID(uuidString: value),
+              items.contains(where: { $0.id == sourceID }) else { return false }
+        studio.reorganize(sourceID, target)
+        return true
+    }
+
+    @ViewBuilder private var emptyRoll: some View {
+        Spacer()
+        ContentUnavailableView {
+            Label("Empty roll", systemImage: "square.grid.3x3")
+        } description: { Text("Choose photos and videos for this roll.") }
+        actions: {
+            ImportButton(extended: true)
+            Button("Use sample") { studio.addSample() }.frame(minHeight: 44)
+        }
+        Spacer()
+    }
+
+    private var rollsMenu: some View {
+        Menu {
+            ForEach(studio.library.rolls) { roll in
+                Button { selected.removeAll(); selecting = false; studio.pickRoll(roll.id) } label: {
+                    if roll.id == studio.library.rolls[studio.library.rollIndex].id {
+                        Label(roll.name, systemImage: "checkmark")
+                    } else { Text(roll.name) }
+                }
+            }
+            Divider()
+            Button("New roll", systemImage: "plus") {
+                renaming = false; rollName = ""; createRoll = true
+            }
+            Button("Rename roll", systemImage: "pencil") {
+                renaming = true; rollName = title; createRoll = true
+            }
+            if items.isEmpty && studio.library.rolls.count > 1 {
+                Button("Remove empty roll", systemImage: "trash", role: .destructive) {
+                    confirmEmptyRoll = true
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+        }.accessibilityLabel("Switch roll").accessibilityIdentifier("roll-menu")
+    }
+
+    @ViewBuilder private var rollNameActions: some View {
+        TextField("Roll name", text: $rollName)
+        Button("Cancel", role: .cancel) { rollName = "" }
+        Button(renaming ? "Save" : "Create") {
+            if renaming { studio.renameRoll(rollName) } else { studio.addRoll(rollName) }
+            selecting = false
+            selected.removeAll()
+            rollName = ""
+        }.disabled(rollName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
     private func move(_ index: Int, _ distance: Int) {
         guard items.indices.contains(index), items.indices.contains(index + distance) else { return }

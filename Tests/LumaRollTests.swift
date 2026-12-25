@@ -3,6 +3,7 @@ import CoreImage
 import AVFoundation
 import UIKit
 import SwiftUI
+import UniformTypeIdentifiers
 @testable import LumaRoll
 
 final class LumaRollTests: XCTestCase {
@@ -245,6 +246,67 @@ final class LumaRollTests: XCTestCase {
         try store.remove(sample)
         XCTAssertFalse(FileManager.default.fileExists(atPath: local.path))
         XCTAssertEqual(try Data(contentsOf: original), sourceData)
+    }
+
+    func testTwelveMegapixelOrientationAndExportPrivacy() async throws {
+        let size = CGSize(width: 4032, height: 3024)
+        let original = temp.appendingPathComponent("camera.jpg")
+        try autoreleasepool {
+            let chart = try input(900).fill(CGRect(origin: .zero, size: size))
+            let cg = try Images.bitmap(chart)
+            let writer = try XCTUnwrap(CGImageDestinationCreateWithURL(original as CFURL,
+                UTType.jpeg.identifier as CFString, 1, nil))
+            let gps: [CFString: Any] = [kCGImagePropertyGPSLatitude: 20.0, kCGImagePropertyGPSLatitudeRef: "N",
+                                          kCGImagePropertyGPSLongitude: 40.0, kCGImagePropertyGPSLongitudeRef: "W"]
+            let tags: [CFString: Any] = [kCGImagePropertyOrientation: 6, kCGImagePropertyGPSDictionary: gps,
+                                       kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFArtist: "Unit Test"]]
+            CGImageDestinationAddImage(writer, cg, tags as CFDictionary)
+            XCTAssertTrue(CGImageDestinationFinalize(writer))
+        }
+        func properties(_ url: URL) throws -> [CFString: Any] {
+            let src = try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil))
+            return try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any])
+        }
+        let before = try properties(original)
+        XCTAssertNotNil(before[kCGImagePropertyGPSDictionary])
+        XCTAssertEqual(before[kCGImagePropertyOrientation] as? Int, 6)
+        var shot = try await store.importFile(PickedMedia.copy(original, movie: false))
+        shot.edit = Edit(look: "Honey", amount: 70, values: [.contrast: 10, .vignette: 18, .grain: 24])
+        let preview = try await store.still(shot, side: 1000)
+        XCTAssertEqual(preview.extent.width, 750, accuracy: 1)
+        XCTAssertEqual(preview.extent.height, 1000, accuracy: 1)
+        let file = try await store.export(shot, all: [shot], to: temp, format: .jpeg)
+        let result = try properties(file)
+        XCTAssertEqual(result[kCGImagePropertyPixelWidth] as? Int, 3024)
+        XCTAssertEqual(result[kCGImagePropertyPixelHeight] as? Int, 4032)
+        XCTAssertEqual(result[kCGImagePropertyOrientation] as? Int ?? 1, 1)
+        XCTAssertNil(result[kCGImagePropertyGPSDictionary])
+        let tiff = result[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        XCTAssertNil(tiff?[kCGImagePropertyTIFFArtist])
+        XCTAssertNotNil(try properties(store.url(shot))[kCGImagePropertyGPSDictionary])
+        let small = try Images.load(file, maxSide: 1000)
+        let predicted = RenderPlan(edit: shot.edit, input: preview.extent.size).render(preview)
+        let pixels = try signature(small)
+        let diff = zip(pixels, try signature(predicted)).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        XCTAssertLessThan(Double(diff) / Double(pixels.count), 14.0)
+    }
+
+    func testMovieSizeCapAndAspectRoundTrip() throws {
+        let sizes = [CGSize(width: 7680, height: 4320), CGSize(width: 1080, height: 1920),
+                     CGSize(width: 3861, height: 2171)]
+        for size in sizes {
+            for ratio in Aspect.allCases {
+                for turn in 0...3 {
+                    let crop = Crop(aspect: ratio, turns: turn)
+                    let actual = crop.outputSize(for: size, movie: true)
+                    XCTAssertLessThanOrEqual(max(actual.width, actual.height), 3840)
+                    XCTAssertEqual(Int(actual.width) % 2, 0)
+                    XCTAssertEqual(Int(actual.height) % 2, 0)
+                    let wanted = crop.window(crop.rotatedSize(size)).size
+                    XCTAssertEqual(actual.width / actual.height, wanted.width / wanted.height, accuracy: 0.015)
+                }
+            }
+        }
     }
 
     @MainActor

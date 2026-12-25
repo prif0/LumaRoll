@@ -137,7 +137,9 @@ struct MediaStore {
             try autoreleasepool {
                 let source = try Images.load(sourceURL)
                 let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created, companions: extras)
-                let image = plan.render(source)
+                // Re-encoding must not carry camera IDs, original GPS or EXIF orientation
+                // into a shared file. Orientation has already been applied to the pixels.
+                let image = plan.render(source).settingProperties([:])
                 try Task.checkCancellation()
                 switch format {
                 case .jpeg:

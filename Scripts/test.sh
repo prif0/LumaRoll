@@ -19,6 +19,9 @@ else:
 PY
 )
 echo "Simulator $device"
+if [[ "${GITHUB_ACTIONS:-false}" == true ]]; then
+  trap 'xcrun simctl shutdown "$device" || true' EXIT
+fi
 xcrun simctl boot "$device" || true
 xcrun simctl bootstatus "$device" -b > reports/boot.log
 xcrun simctl addmedia "$device" Tests/Portrait.mp4 App/Amalfi.png

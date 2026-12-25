@@ -174,4 +174,27 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(app.buttons["share-files"].waitForExistence(timeout: 6))
         hit("close-export")
     }
+
+    func testVisibleEditingControls() {
+        let bounds = app.windows.firstMatch.frame
+        for id in ["library", "import", "export", "look-Riviera", "tool-Adjust", "tool-Studio", "compare"] {
+            let control = app.buttons[id].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 8), id)
+            XCTAssertTrue(control.isHittable, id)
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(control.frame), id)
+        }
+        hit("look-Muse")
+        waitUntilEnabled(app.buttons["undo"])
+        capture("09-Workspace")
+        hit("tool-Adjust")
+        XCTAssertTrue(app.sliders["slider-Exposure"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.sliders["slider-Exposure"].isHittable)
+        capture("10-Adjustments")
+        hit("tool-Studio")
+        hit("template-Instant")
+        hit("add-text")
+        XCTAssertTrue(app.textFields["caption"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["caption-done"].isHittable)
+        capture("11-Caption")
+    }
 }

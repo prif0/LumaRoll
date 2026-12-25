@@ -33,10 +33,15 @@ final class LumaRollTests: XCTestCase {
     func testPresetBankIsDistinctAndAmountZeroIsNeutral() throws {
         let source = try input(130)
         let original = try signature(source)
-        XCTAssertEqual(Look.all.count, 60)
-        XCTAssertEqual(Set(Look.all.map(\.name)).count, 60)
+        XCTAssertEqual(Look.all.count, 32)
+        XCTAssertEqual(Set(Look.all.map(\.name)).count, 32)
+        XCTAssertEqual(Look.all.prefix(3).map(\.name), ["Riviera", "Roma", "Apricot"])
+        XCTAssertTrue(Look.all.allSatisfy { $0 != .neutral })
+        XCTAssertEqual(Look.profiles.count, 60)
+        XCTAssertFalse(Look.all.contains(Look.named("Sole")))
+        XCTAssertNotEqual(Look.named("Sole"), .neutral)
         var prints = Set<Data>()
-        for look in Look.all {
+        for look in Look.profiles {
             try autoreleasepool {
                 let e = Edit(look: look.name)
                 let plan = RenderPlan(edit: e, input: source.extent.size)
@@ -54,7 +59,7 @@ final class LumaRollTests: XCTestCase {
     func testAllDialsChangePixelsAndClamp() throws {
         let src = try input(210)
         let neutral = try signature(RenderPlan(edit: Edit(), input: src.extent.size).render(src))
-        XCTAssertEqual(Dial.adjustments.count, 16)
+        XCTAssertEqual(Dial.adjustments.count, 17)
         XCTAssertEqual(Dial.effects.count, 10)
         for tool in Dial.allCases {
             try autoreleasepool {

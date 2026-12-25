@@ -1,0 +1,131 @@
+import CoreImage
+import Vision
+
+struct SceneReading: Codable, Equatable {
+    enum Focus: String, Codable { case face, attention, center }
+    let focus: Focus
+    let box: CGRect
+    let subject, sky, shadows: Double
+    let colors: [Channel: Double]
+    static let middle = CGRect(x: 0.26, y: 0.24, width: 0.48, height: 0.52)
+
+    // Vision uses normalized coordinates with a lower-left origin, like Core Image.
+    private static func locate(_ image: CIImage) -> (Focus, CGRect) {
+        guard let bitmap = try? Images.bitmap(image) else { return (.center, middle) }
+        let handler = VNImageRequestHandler(cgImage: bitmap, options: [:])
+        let faces = VNDetectFaceRectanglesRequest()
+        if (try? handler.perform([faces])) != nil,
+           let face = faces.results?.filter({ $0.confidence > 0.60 }).max(by: {
+               $0.boundingBox.width < $1.boundingBox.width
+           }), face.boundingBox.width > 0.045 {
+            return (.face, face.boundingBox)
+        }
+        let attention = VNGenerateAttentionBasedSaliencyImageRequest()
+        if (try? handler.perform([attention])) != nil,
+           let region = attention.results?.first?.salientObjects?.first?.boundingBox,
+           region.width > 0.05, region.height > 0.05, region.width * region.height < 0.85 {
+            return (.attention, region)
+        }
+        return (.center, middle)
+    }
+
+    static func measure(_ image: CIImage) -> SceneReading {
+        let (focus, box) = locate(image)
+        let side = 72
+        let sample = image.sized(CGSize(width: side, height: side))
+        var bytes = [UInt8](repeating: 0, count: 4 * side * side)
+        bytes.withUnsafeMutableBytes {
+            Images.context.render(sample, toBitmap: $0.baseAddress!, rowBytes: 4 * side,
+                                  bounds: sample.extent, format: .RGBA8, colorSpace: ColorLab.space)
+        }
+        var weight = [Channel: Double]()
+        var total = 0.0, low = 0.0, subject = 0.0, count = 0.0, sky = 0.0
+        for i in 0..<(side * side) {
+            let j = i * 4
+            guard bytes[j+3] > 240 else { continue }
+            let x = (Double(i % side) + 0.5) / Double(side)
+            let y = (Double(i / side) + 0.5) / Double(side)
+            let r = Double(bytes[j]) / 255, g = Double(bytes[j+1]) / 255, b = Double(bytes[j+2]) / 255
+            let l = 0.213 * r + 0.715 * g + 0.072 * b
+            total += 1
+            if l < 0.23 { low += 1 }
+            if box.contains(CGPoint(x: x, y: y)) { subject += l; count += 1 }
+            let high = max(r,g,b), d = high - min(r,g,b)
+            guard d > 0.065, l > 0.045, l < 0.94 else { continue }
+            let sector = high == r ? (g-b)/d : (high == g ? 2+(b-r)/d : 4+(r-g)/d)
+            let h = (sector * 60 + 360).truncatingRemainder(dividingBy: 360)
+            func distance(_ c: Channel) -> Double {
+                let diff = abs(c.center - h)
+                return min(diff, 360 - diff)
+            }
+            guard let c = Channel.allCases.min(by: { distance($0) < distance($1) }) else { continue }
+            if y > 0.62 && (c == .blue || c == .aqua) { sky += 1 }
+            weight[c, default: 0] += min(1, d * 5)
+        }
+        return SceneReading(focus: focus, box: box, subject: count == 0 ? 0.46 : subject/count,
+                            sky: sky/max(1,total), shadows: low/max(1,total),
+                            colors: weight.mapValues { $0/max(1,total) })
+    }
+}
+
+extension PhotoMeter {
+    static func analyze(_ image: CIImage) -> PhotoMeter {
+        var reading = read(image)
+        reading.scene = SceneReading.measure(image)
+        return reading
+    }
+}
+
+extension Edit {
+    var needsMeter: Bool { autoTone != nil || self[.subject] != 0 }
+
+    // Resolve once for the current image. The UI and renderer use this exact edit.
+    // User overrides are absolute, including zero. Other controls adapt when pasted.
+    func resolved(using meter: PhotoMeter?) -> Edit {
+        guard let auto = autoTone, let manual = auto.manual, let meter else { return self }
+        var result = self
+        result.autoTone = nil
+        let look = Look.named(self.look)
+        let strength = amount / 100
+        let scene = meter.scene
+        let bias = (look.light + 0.42 * look.lift + 0.12 * look.warmth) * strength
+        let delta = 0.46 - meter.key - bias
+        let lowLight = auto.lowLight == true
+        let rescue = lowLight ? min(1, max(0, (0.46 - meter.key) / 0.30)) : 0
+        let light: Double = auto.light == .lighter ? 1 : (auto.light == .darker ? -1 : 0)
+        let punch: Double = auto.character == .bold ? 1 : (auto.character == .soft ? -1 : 0)
+        let white = max(0, meter.highlights - 0.73)
+        let dark = scene?.shadows ?? max(0, delta)
+        let base = min(26, max(-20, delta * 84))
+        let ev = base + light * 20 + rescue * (42 - 72 * white)
+        func adjust(_ dial: Dial, _ value: Double) {
+            if !manual.dials.contains(dial) { result[dial] = self[dial] + value.rounded() }
+        }
+        adjust(.exposure, ev)
+        adjust(.shadows, min(48, dark * 24 + rescue * 24) + light * 11 - punch * 11)
+        adjust(.highlights, -white * 70 - max(0, ev) * (0.12 + white) + punch * 7)
+        adjust(.blacks, -dark * 5 - punch * 4 - rescue * 5)
+        adjust(.contrast, min(4, max(-4, (0.68 - meter.range) * 12)) + punch * 6)
+        adjust(.vibrance, min(16, max(-8, (0.24 - meter.chroma) * 65)) + punch * 12)
+        adjust(.saturation, punch * 6 - rescue * 3)
+        if let scene {
+            let fill = (meter.key - scene.subject) * 62 + (0.44 - scene.subject) * 24
+            let confidence = scene.focus == .center ? 0.45 : 1.0
+            adjust(.subject, min(36, max(-16, fill + rescue * 10)) * confidence)
+            for (c, weight) in scene.colors where weight > 0.012 && !manual.colors.contains(c) {
+                var hsl = self[c]
+                let skin = scene.focus == .face && (c == .red || c == .orange)
+                let sky = scene.sky > 0.05 && (c == .blue || c == .aqua)
+                let chroma = min(10, max(-9, (0.29 - meter.chroma) * 54))
+                let boost = skin ? -5 : chroma + punch * 8 + (sky ? 9 : 2)
+                let lift = skin ? 6 : (sky ? -6 : min(6, max(-5, delta * 18)) + 2)
+                let shift: Double = sky ? -6 : (c == .green ? -5 : 0)
+                hsl.hue = min(100, max(-100, hsl.hue + shift))
+                hsl.saturation = min(100, max(-100, hsl.saturation + boost.rounded()))
+                hsl.lightness = min(100, max(-100, hsl.lightness + lift.rounded()))
+                result[c] = hsl
+            }
+        }
+        return result
+    }
+}

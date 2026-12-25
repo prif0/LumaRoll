@@ -67,21 +67,25 @@ struct RenderPlan {
     let grade: Data?
     let art: CIImage?
     let companions: [UUID: CIImage]
+    let focus: CGRect
     var rect: CGRect { CGRect(origin: .zero, size: size) }
 
     init(edit: Edit, input: CGSize, date: Date = Date(), movie: Bool = false,
          companions: [UUID: CIImage] = [:], meter: PhotoMeter? = nil) {
-        self.edit = edit
+        let controls = edit.resolved(using: meter)
+        self.edit = controls
+        focus = meter?.scene?.box ?? SceneReading.middle
         self.companions = companions
         size = edit.crop.outputSize(for: input, movie: movie)
-        grade = ColorLab.cube(edit, meter: meter)
+        grade = ColorLab.cube(controls, meter: meter)
         art = Artwork.overlay(edit, size: size, date: date)
     }
 
     func crop(_ source: CIImage) -> CIImage {
         let crop = edit.crop
         let rotations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
-        var image = source.oriented(rotations[crop.turns % 4]).atOrigin()
+        let content = source.atOrigin().cropped(to: crop.sourceRect(source.extent.size)).atOrigin()
+        var image = content.oriented(rotations[crop.turns % 4]).atOrigin()
         if crop.mirrored { image = image.oriented(.upMirrored).atOrigin() }
         let box = image.extent
         let window = crop.window(box.size)
@@ -166,8 +170,27 @@ struct RenderPlan {
         return im.cropped(to: box)
     }
 
+    // Apply the feathered light in source coordinates so it follows every crop and flip.
+    private func lightSubject(_ input: CIImage) -> CIImage {
+        guard edit[.subject] != 0 else { return input }
+        let box = input.extent
+        let radiusX = max(0.12, focus.width * 0.92) * box.width
+        let radiusY = max(0.12, focus.height * 0.92) * box.height
+        let center = CGAffineTransform(translationX: box.minX + focus.midX * box.width,
+                                       y: box.minY + focus.midY * box.height)
+        guard let gradient = CIFilter(name: "CIRadialGradient", parameters: [
+            "inputCenter": CIVector(x: 0, y: 0), "inputRadius0": 180, "inputRadius1": 1000,
+            "inputColor0": CIColor.white, "inputColor1": CIColor.black
+        ])?.outputImage else { return input }
+        let mask = gradient.transformed(by: center.scaledBy(x: radiusX / 1000, y: radiusY / 1000)).cropped(to: box)
+        let lit = input.applyingFilter("CIExposureAdjust", parameters: ["inputEV": edit[.subject] * 0.016])
+        return lit.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: input, kCIInputMaskImageKey: mask
+        ]).cropped(to: box)
+    }
+
     func render(_ source: CIImage, time: Double = 0) -> CIImage {
-        let image = develop(crop(source), time: time)
+        let image = develop(crop(lightSubject(source)), time: time)
         let slots = PrintSlot.slots(edit.design.layout)
         var output = image
         if !slots.isEmpty {

@@ -10,6 +10,13 @@ struct AutoTone: Codable, Equatable {
     }
     var light: Light = .balanced
     var character: Character = .natural
+    var lowLight: Bool?
+    struct Manual: Codable, Equatable {
+        var dials = Set<Dial>()
+        var colors = Set<Channel>()
+    }
+    // Missing in version 1.2. Preserve its curve until the user opens Auto again.
+    var manual: Manual? = Manual()
 }
 
 // Measured on the original, never a previously processed frame. The meter stays
@@ -19,6 +26,7 @@ struct PhotoMeter: Codable, Equatable {
     let range: Double
     let chroma: Double
     let highlights: Double
+    var scene: SceneReading?
 
     static func read(_ image: CIImage) -> PhotoMeter {
         let n = 80

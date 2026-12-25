@@ -23,7 +23,8 @@ struct Look: Identifiable, Equatable {
 
     static let neutral = Look("Original", "All")
     static let families = ["All", "Italia", "Film", "Sun", "Soft", "Night", "Coast", "Mono", "Saved"]
-    static let all: [Look] = [
+    // Retired profiles remain addressable when a project or recipe references them.
+    static let profiles: [Look] = [
         // Contrast, saturation, warmth, magenta, black lift, light, shadow split.
         Look("Riviera", "Film", 1.14, 1.12, 0.070, 0.008, 0.035, 0.018, 0.100),
         Look("Muse",    "Film", 0.94, 0.82, 0.049, 0.034, 0.078, 0.010, 0.038),
@@ -88,7 +89,13 @@ struct Look: Identifiable, Equatable {
         Look("Archive", "Mono", 0.91, 0.00, 0.041,-0.014, 0.086,-0.016, 0.000),
         Look("Fog",     "Mono", 0.83, 0.00,-0.007, 0.000, 0.107, 0.040, 0.000)
     ]
-    static func named(_ name: String) -> Look { all.first { $0.name == name } ?? neutral }
+    static func named(_ name: String) -> Look { profiles.first { $0.name == name } ?? neutral }
+    static let all: [Look] = [
+        "Riviera", "Roma", "Apricot", "Muse", "Capri", "Lido", "Corallo", "Procida",
+        "Oliva", "Caffè", "Notte", "Fresco", "Honey", "Ember", "Citrus", "Cloud",
+        "Petal", "Mist", "Bloom", "Nocturne", "Velvet", "Grove", "Chrome", "Neon",
+        "Ice", "Lagoon", "Salt", "Marine", "Ink", "Graphite", "Silver", "Sepia"
+    ].map { named($0) }
 }
 
 enum ColorLab {
@@ -103,8 +110,10 @@ enum ColorLab {
     static func cube(_ edit: Edit, meter: PhotoMeter? = nil) -> Data? {
         let look = Look.named(edit.look)
         let mix = look == .neutral ? 0 : edit.amount / 100
-        let auto = edit.autoTone.flatMap { mode in
-            meter.map { AdaptiveGrade(mode, meter: $0, look: look, mix: mix) }
+        // Only projects saved with 1.2 use the old curve. New Auto resolves to dials.
+        let auto: AdaptiveGrade? = edit.autoTone.flatMap { mode in
+            guard mode.manual == nil else { return nil }
+            return meter.map { AdaptiveGrade(mode, meter: $0, look: look, mix: mix) }
         }
         let italian = look.family == "Italia" && mix > 0
         let active = Channel.allCases.compactMap { c -> (Double, HSL)? in

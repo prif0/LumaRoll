@@ -20,7 +20,7 @@ enum Panel: String, CaseIterable, Identifiable {
 }
 
 enum Dial: String, Codable, CaseIterable, Identifiable {
-    case exposure, brightness, contrast, highlights, shadows, whites, blacks, warmth, tint
+    case exposure, subject, brightness, contrast, highlights, shadows, whites, blacks, warmth, tint
     case saturation, vibrance, fade, clarity, sharpen, vignette, blur
     case grain, dust, scratches, halation, leak, paper, blinds, prism, pixelate, scanlines
     var id: String { rawValue }
@@ -28,6 +28,7 @@ enum Dial: String, Codable, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .exposure: return "plusminus.circle"
+        case .subject: return "person.crop.rectangle"
         case .brightness: return "sun.max"
         case .contrast: return "circle.lefthalf.filled"
         case .highlights: return "sun.max.fill"
@@ -57,14 +58,14 @@ enum Dial: String, Codable, CaseIterable, Identifiable {
     }
     var positive: Bool {
         switch self {
-        case .exposure, .brightness, .contrast, .highlights, .shadows, .whites, .blacks,
+        case .exposure, .subject, .brightness, .contrast, .highlights, .shadows, .whites, .blacks,
              .warmth, .tint, .saturation, .vibrance: return false
         default: return true
         }
     }
     var range: ClosedRange<Double> { positive ? 0...100 : -100...100 }
-    static let adjustments = Array(allCases.prefix(16))
-    static let effects = Array(allCases.dropFirst(16))
+    static let adjustments = Array(allCases.prefix(17))
+    static let effects = Array(allCases.dropFirst(17))
 }
 
 enum Channel: String, CaseIterable, Codable, Identifiable {
@@ -117,6 +118,17 @@ struct Crop: Codable, Equatable {
     var x = 0.0
     var y = 0.0
     var angle = 0.0
+    var content: CGRect?
+
+    func sourceRect(_ size: CGSize) -> CGRect {
+        let full = CGRect(origin: .zero, size: size)
+        guard let content else { return full }
+        let box = content.applying(CGAffineTransform(scaleX: size.width, y: size.height))
+        let area = CGRect(x: box.minX.rounded(), y: box.minY.rounded(),
+                          width: box.maxX.rounded() - box.minX.rounded(),
+                          height: box.maxY.rounded() - box.minY.rounded()).intersection(full)
+        return area.isEmpty ? full : area
+    }
 
     func rotatedSize(_ input: CGSize) -> CGSize {
         turns % 2 == 0 ? input : CGSize(width: input.height, height: input.width)
@@ -138,7 +150,7 @@ struct Crop: Codable, Equatable {
     }
 
     func outputSize(for input: CGSize, movie: Bool = false) -> CGSize {
-        let size = window(rotatedSize(input)).size
+        let size = window(rotatedSize(sourceRect(input).size)).size
         let factor = movie ? min(1, 3840 / max(1, size.width, size.height)) : 1
         func align(_ n: CGFloat) -> CGFloat {
             movie ? max(2, floor(n * factor / 2) * 2) : max(1, round(n * factor))
@@ -221,13 +233,17 @@ struct Edit: Codable, Equatable {
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }
         set {
+            autoTone?.manual?.dials.insert(dial)
             let clamped = min(dial.range.upperBound, max(dial.range.lowerBound, newValue))
             values[dial] = clamped == 0 ? nil : clamped
         }
     }
     subscript(channel: Channel) -> HSL {
         get { channels[channel] ?? HSL() }
-        set { channels[channel] = newValue == HSL() ? nil : newValue }
+        set {
+            autoTone?.manual?.colors.insert(channel)
+            channels[channel] = newValue == HSL() ? nil : newValue
+        }
     }
     func applyingStyle(_ source: Edit) -> Edit {
         var copy = self

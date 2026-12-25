@@ -84,13 +84,13 @@ struct MediaStore {
         let filename = UUID().uuidString + "." + media.url.pathExtension
         let target = originals.appendingPathComponent(filename)
         try FileManager.default.moveItem(at: media.url, to: target)
-        return Project(file: filename, isVideo: media.movie, meter: PhotoMeter.read(preview))
+        return Project(file: filename, isVideo: media.movie, meter: PhotoMeter.analyze(preview))
     }
 
     func meter(for project: Project) async throws -> PhotoMeter {
-        if let saved = project.meter { return saved }
+        if let saved = project.meter, saved.scene != nil { return saved }
         let reference = try await still(project, side: 320, second: 0)
-        return PhotoMeter.read(reference)
+        return PhotoMeter.analyze(reference)
     }
 
     func remove(_ project: Project) throws {
@@ -125,7 +125,7 @@ struct MediaStore {
         let source = try await still(project, side: side)
         try Task.checkCancellation()
         let extras = try companions(for: project, in: all, side: side)
-        let reading = project.edit.autoTone == nil ? nil : try await meter(for: project)
+        let reading = project.edit.needsMeter ? try await meter(for: project) : nil
         let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created,
                               companions: extras, meter: reading)
         return try Images.bitmap(plan.render(source))
@@ -134,7 +134,7 @@ struct MediaStore {
     func export(_ project: Project, all: [Project], to folder: URL, format: PhotoFormat,
                 index: Int = 1) async throws -> URL {
         var project = project
-        if project.edit.autoTone != nil { project.meter = try await meter(for: project) }
+        if project.edit.needsMeter { project.meter = try await meter(for: project) }
         let sourceURL = try url(project)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = project.isVideo ? "mp4" : format.fileExtension

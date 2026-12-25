@@ -79,6 +79,7 @@ final class Studio: ObservableObject {
 
     var current: Project? { library.current }
     var edit: Edit { current?.edit ?? Edit() }
+    var controls: Edit { edit.resolved(using: current?.meter) }
     var hasVideo: Bool { current?.isVideo == true }
     var projects: [Project] { library.allProjects }
     var editable: Bool { !locked && current != nil && !loading && source != nil }
@@ -432,6 +433,22 @@ final class Studio: ObservableObject {
         }
     }
     func cancelImport() { importTask?.cancel() }
+
+    func autoCrop() async {
+        guard let project = current, editable else { return }
+        if edit.crop.content != nil {
+            change { $0.crop.content = nil }
+            flash("Black bars restored")
+            return
+        }
+        do {
+            let content = try await store.detectBars(project, second: playhead)
+            guard !Task.isCancelled, current?.id == project.id, edit.crop == project.edit.crop else { return }
+            guard let content else { flash("No solid black bars found"); return }
+            change { $0.crop.content = content }
+            flash("Black bars removed")
+        } catch { self.error = error.localizedDescription }
+    }
 
     func flash(_ message: String) {
         noticeTask?.cancel()

@@ -47,7 +47,7 @@ final class PhotoGradeTests: XCTestCase {
     }
 
     func testItaliaPresetsOnPhotographs() throws {
-        let looks = Look.all.filter { $0.family == "Italia" }
+        let looks = Look.profiles.filter { $0.family == "Italia" }
         XCTAssertEqual(looks.count, 12)
         for name in names {
             let src = try Images.load(photo(name), maxSide: 500)
@@ -72,7 +72,9 @@ final class PhotoGradeTests: XCTestCase {
     func testAutoLightAndStrengthOnPhotographs() throws {
         for name in names {
             let src = try Images.load(photo(name), maxSide: 500)
-            let meter = PhotoMeter.read(src)
+            let meter = PhotoMeter.analyze(src)
+            let scene = try XCTUnwrap(meter.scene)
+            print("Scene \(name) \(scene.focus.rawValue) \(scene.box)")
             var photos = [CIImage](), labels = [String]()
             var prior = [String: Double]()
             for light in AutoTone.Light.allCases {
@@ -107,9 +109,10 @@ final class PhotoGradeTests: XCTestCase {
             var project = try await store.importFile(PickedMedia.copy(photo(name), movie: false))
             project.edit = project.edit.applyingStyle(recipe)
             let meter = try XCTUnwrap(project.meter)
-            let tuning = AdaptiveGrade(try XCTUnwrap(recipe.autoTone), meter: meter,
-                                       look: Look.named(recipe.look), mix: 0.81)
-            corrections.insert(tuning.exposure)
+            let controls = project.edit.resolved(using: meter)
+            corrections.insert(controls[.exposure])
+            XCTAssertNil(controls.autoTone)
+            XCTAssertFalse(controls.channels.isEmpty, name)
             let src = try Images.load(store.url(project))
             let expected = try render(src, meter, project.edit)
             let url = try await store.export(project, all: [project], to: root, format: .png, index: i)
@@ -124,5 +127,93 @@ final class PhotoGradeTests: XCTestCase {
         let legacy = try JSONEncoder().encode(Edit(look: "Roma"))
         XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("autoTone"))
         XCTAssertNil(try JSONDecoder().decode(Edit.self, from: legacy).autoTone)
+    }
+
+    func testAutoDialsAreTheRenderAndCanBeOverridden() throws {
+        let src = try Images.load(photo("rocket"), maxSide: 420)
+        let meter = PhotoMeter.analyze(src)
+        var edit = Edit(autoTone: AutoTone())
+        let plan = RenderPlan(edit: edit, input: src.extent.size, meter: meter)
+        let visible = edit.resolved(using: meter)
+        XCTAssertEqual(plan.edit, visible)
+        XCTAssertNotEqual(visible[.exposure], 0)
+        XCTAssertNotEqual(visible[.blue], HSL())
+        let a = try Images.bitmap(plan.render(src))
+        let b = try Images.bitmap(RenderPlan(edit: visible, input: src.extent.size, meter: meter).render(src))
+        XCTAssertEqual(try XCTUnwrap(a.dataProvider?.data) as Data, try XCTUnwrap(b.dataProvider?.data) as Data)
+        edit[.exposure] = 0
+        edit[.blue] = HSL(hue: 13, saturation: -28, lightness: 25)
+        edit.autoTone?.character = .bold
+        let saved = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit))
+        let applied = saved.resolved(using: meter)
+        XCTAssertEqual(applied[.exposure], 0)
+        XCTAssertEqual(applied[.blue], edit[.blue])
+        XCTAssertGreaterThan(applied[.contrast], visible[.contrast])
+        let mode = try JSONDecoder().decode(AutoTone.self, from: Data(#"{"light":"Balanced","character":"Natural"}"#.utf8))
+        let old = Edit(look: "Roma", autoTone: mode)
+        XCTAssertNil(old.autoTone?.manual)
+        XCTAssertNotNil(old.resolved(using: meter).autoTone)
+    }
+
+    func testLowLightAndSeasonalMixes() throws {
+        let src = try Images.load(photo("astronaut"), maxSide: 460)
+        let dim = src.applyingFilter("CIExposureAdjust", parameters: ["inputEV": -2.2])
+        let meter = PhotoMeter.analyze(dim)
+        let standard = try render(dim, meter, Edit(autoTone: AutoTone()))
+        let lit = try render(dim, meter, Edit(autoTone: AutoTone(lowLight: true)))
+        let key = PhotoMeter.read(lit).key
+        XCTAssertGreaterThan(key, PhotoMeter.read(standard).key + 0.025)
+        XCTAssertLessThan(key, PhotoMeter.read(src).key + 0.07)
+        try attach([dim, standard, lit], names: ["Underexposed", "Auto", "Auto · Low light"],
+                   columns: 3, title: "Recovery-portrait")
+        let sample = try Images.load(XCTUnwrap(Bundle.main.url(forResource: "Amalfi", withExtension: "png")), maxSide: 430)
+        var results = [CIImage](), labels = [String]()
+        for image in [src,sample] {
+            results.append(image)
+            labels.append("Original")
+            var e = Edit()
+            for style in ColorMix.seasons {
+                style.apply(to: &e)
+                XCTAssertEqual(e.channels, style.adjustments)
+                XCTAssertTrue(style.matches(e))
+                results.append(try render(image, PhotoMeter.read(image), e))
+                labels.append(style.name)
+            }
+            ColorMix.accents[5].apply(to: &e)
+            XCTAssertEqual(e[.blue].saturation, 32)
+            XCTAssertEqual(e[.orange], ColorMix.seasons[3].adjustments[.orange])
+            results.append(try render(image, PhotoMeter.read(image), e))
+            labels.append("Summer + Blue")
+        }
+        try attach(results, names: labels, columns: 3, title: "Seasons-HSL")
+    }
+
+    func testBlackBarsTrimOnlySolidEdges() throws {
+        let real = try Images.load(photo("coffee"), maxSide: 360)
+        let rect = CGRect(x: 21, y: 36, width: 280, height: 176)
+        let full = CGRect(x: 0, y: 0, width: 320, height: 240)
+        func padded(_ frame: CGRect, _ color: CIColor) -> CIImage {
+            real.fill(frame).composited(over: CIImage(color: color).cropped(to: full))
+        }
+        let framed = padded(rect, .black)
+        let content = try XCTUnwrap(BlackBars.content(in: framed))
+        var edit = Edit()
+        edit.crop.content = content
+        XCTAssertEqual(edit.crop.sourceRect(full.size), rect)
+        let plan = RenderPlan(edit: edit, input: full.size)
+        let trimmed = plan.render(framed)
+        XCTAssertEqual(trimmed.extent.size, rect.size)
+        XCTAssertNil(BlackBars.content(in: trimmed))
+        try attach([framed,trimmed], names: ["Black bars", "Auto Crop"], columns: 2, title: "Bars-crop")
+        edit.crop.turns = 1
+        edit.crop.mirrored = true
+        XCTAssertEqual(edit.crop.outputSize(for: full.size), CGSize(width: 176, height: 280))
+        let side = CGRect(x: 0, y: 0, width: 320, height: 201)
+        let single = try XCTUnwrap(BlackBars.content(in: padded(side, .black)))
+        XCTAssertEqual(Crop(content: single).sourceRect(full.size), side)
+        XCTAssertNil(BlackBars.content(in: padded(rect, .clear)))
+        XCTAssertNil(BlackBars.content(in: padded(rect, CIColor(red: 0.06, green: 0.05, blue: 0.07))))
+        XCTAssertNil(BlackBars.content(in: CIImage(color: .black).cropped(to: full)))
+        XCTAssertNil(BlackBars.content(in: real))
     }
 }

@@ -221,6 +221,17 @@ final class PhotoGradeTests: XCTestCase {
     }
 
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
+        let pixels = [Double](repeating: 0.4, count: 72 * 72)
+        XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)
+        for start in [12, 44] {
+            var textured = pixels
+            for y in 24..<48 {
+                for x in start..<(start+16) { textured[y*72+x] = x.isMultiple(of: 2) ? 0.7 : 0.15 }
+            }
+            let target = SceneReading.refine(SceneReading.middle, luminance: textured, side: 72)
+            if start == 12 { XCTAssertLessThan(target.midX, 0.42) }
+            else { XCTAssertGreaterThan(target.midX, 0.58) }
+        }
         let all = CGRect(x: 0, y: 0, width: 180, height: 180)
         let top = CGRect(x: 0, y: 90, width: 180, height: 90)
         let base = CIImage(color: CIColor(red: 0.44, green: 0.44, blue: 0.44)).cropped(to: all)

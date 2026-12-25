@@ -29,8 +29,36 @@ struct SceneReading: Codable, Equatable {
         return (.center, middle)
     }
 
+    // A Vision attention proposal can be broad or center-biased. Within and
+    // around it, favor coherent local detail over a flat sky or backdrop.
+    static func refine(_ box: CGRect, luminance: [Double], side: Int) -> CGRect {
+        var weight = 0.0, sumX = 0.0, sumY = 0.0
+        for row in 1..<(side - 1) {
+            for col in 1..<(side - 1) {
+                let i = row * side + col
+                let l = luminance[i]
+                guard l >= 0 else { continue }
+                let x = (Double(col) + 0.5) / Double(side)
+                let y = 1 - (Double(row) + 0.5) / Double(side)
+                let dx = (x - box.midX) / max(0.18, box.width)
+                let dy = (y - box.midY) / max(0.18, box.height)
+                let gradient = abs(l - luminance[i-1]) + abs(l - luminance[i-side])
+                guard gradient > 0.045, luminance[i-1] >= 0, luminance[i-side] >= 0 else { continue }
+                let strength = min(0.32, gradient - 0.045) * exp(-2.5 * (dx*dx + dy*dy))
+                weight += strength
+                sumX += x * strength
+                sumY += y * strength
+            }
+        }
+        guard weight > 1.5 else { return box }
+        let x = box.minX + 0.65 * (sumX / weight - box.midX)
+        let y = box.minY + 0.65 * (sumY / weight - box.midY)
+        return CGRect(x: max(0, min(1 - box.width, x)), y: max(0, min(1 - box.height, y)),
+                      width: box.width, height: box.height)
+    }
+
     static func measure(_ image: CIImage) -> SceneReading {
-        let (focus, box) = locate(image)
+        let (focus, proposal) = locate(image)
         let side = 72
         let sample = image.sized(CGSize(width: side, height: side))
         var bytes = [UInt8](repeating: 0, count: 4 * side * side)
@@ -39,18 +67,18 @@ struct SceneReading: Codable, Equatable {
                                   bounds: sample.extent, format: .RGBA8, colorSpace: ColorLab.space)
         }
         var weight = [Channel: Double]()
+        var luminance = [Double](repeating: -1, count: side * side)
         var total = 0.0, low = 0.0, subject = 0.0, count = 0.0, sky = 0.0
         for i in 0..<(side * side) {
             let j = i * 4
             guard bytes[j+3] > 240 else { continue }
-            let x = (Double(i % side) + 0.5) / Double(side)
             // Convert the bitmap's top row to Vision's upper edge (y = 1).
             let y = 1 - (Double(i / side) + 0.5) / Double(side)
             let r = Double(bytes[j]) / 255, g = Double(bytes[j+1]) / 255, b = Double(bytes[j+2]) / 255
             let l = 0.213 * r + 0.715 * g + 0.072 * b
             total += 1
             if l < 0.23 { low += 1 }
-            if box.contains(CGPoint(x: x, y: y)) { subject += l; count += 1 }
+            luminance[i] = l
             let high = max(r,g,b), d = high - min(r,g,b)
             guard d > 0.065, l > 0.045, l < 0.94 else { continue }
             let sector = high == r ? (g-b)/d : (high == g ? 2+(b-r)/d : 4+(r-g)/d)
@@ -62,6 +90,12 @@ struct SceneReading: Codable, Equatable {
             guard let c = Channel.allCases.min(by: { distance($0) < distance($1) }) else { continue }
             if y > 0.62 && (c == .blue || c == .aqua) { sky += 1 }
             weight[c, default: 0] += min(1, d * 5)
+        }
+        let box = focus == .attention ? refine(proposal, luminance: luminance, side: side) : proposal
+        for (i, l) in luminance.enumerated() where l >= 0 {
+            let x = (Double(i % side) + 0.5) / Double(side)
+            let y = 1 - (Double(i / side) + 0.5) / Double(side)
+            if box.contains(CGPoint(x: x, y: y)) { subject += l; count += 1 }
         }
         return SceneReading(focus: focus, box: box, subject: count == 0 ? 0.46 : subject/count,
                             sky: sky/max(1,total), shadows: low/max(1,total),

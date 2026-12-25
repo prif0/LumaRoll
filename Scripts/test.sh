@@ -28,4 +28,4 @@ xcrun simctl addmedia "$device" Tests/Portrait.mp4 App/Amalfi.png
 xcodebuild -project LumaRoll.xcodeproj -scheme LumaRoll -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/DerivedData \
   -parallel-testing-enabled NO -resultBundlePath build/Checks.xcresult \
-  -quiet test 2>&1 | tee reports/tests.log
+  test 2>&1 | awk '/^SwiftCompile normal arm64 .*\.swift |^Test (Case|Suite)|error:|warning:|failed|^Executed |^\*\* TEST/ { print; fflush() }' | tee reports/tests.log

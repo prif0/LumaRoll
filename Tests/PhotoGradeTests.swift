@@ -100,6 +100,49 @@ final class PhotoGradeTests: XCTestCase {
         }
     }
 
+    func testSmartCopiesMatchPreviewAndLeaveProjectsUntouched() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = MediaStore(root: root)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var library = Library()
+        let portrait = try await store.importFile(PickedMedia.copy(photo("astronaut"), movie: false))
+        let dusk = try await store.importFile(PickedMedia.copy(photo("rocket"), movie: false))
+        let video = Project(file: "untouched.mp4", isVideo: true)
+        library.projects += [portrait, video, dusk]
+        try store.write(library)
+        let tone = AutoTone(light: .lighter, character: .natural, amount: 50)
+        let copies = SmartCopies(roll: library.projects, selected: [dusk.id, video.id, portrait.id], tone: tone)
+        XCTAssertEqual(copies.items.map(\.id), [portrait.id, dusk.id])
+        XCTAssertTrue(SmartCopies(roll: library.projects, selected: [], tone: tone).items.isEmpty)
+        var tiles = [CIImage]()
+        for (index, project) in [portrait, dusk].enumerated() {
+            let copy = copies.items[index]
+            XCTAssertEqual(copy, project.smartPreview(tone))
+            XCTAssertEqual(copy.edit.autoTone?.amount, 50)
+            let url = try store.url(project)
+            let data = try Data(contentsOf: url)
+            let input = try Images.load(url)
+            let meter = try XCTUnwrap(project.meter)
+            let half = try render(input, meter, copy.edit)
+            var full = tone
+            full.amount = nil
+            let maximum = try render(input, meter, project.smartPreview(full).edit)
+            let low = PhotoMeter.read(input).key
+            let mid = PhotoMeter.read(half).key
+            let high = PhotoMeter.read(maximum).key
+            XCTAssertGreaterThan(mid, low)
+            XCTAssertGreaterThan(high, mid)
+            let exported = try await store.export(copy, all: library.projects, to: root, format: .png, index: index + 1)
+            let result = try Images.load(exported)
+            XCTAssertEqual(PhotoMeter.read(result).key, mid, accuracy: 0.008)
+            XCTAssertEqual(try Data(contentsOf: url), data)
+            tiles += [input, result, maximum]
+        }
+        XCTAssertEqual(try store.read().projects, library.projects)
+        try attach(tiles, names: ["Before", "Lighter 50%", "Lighter 100%", "Before", "Lighter 50%", "Lighter 100%"],
+                   columns: 3, title: "Smart-strength")
+    }
+
     func testAdaptiveRecipePersistenceAndExports() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = MediaStore(root: root)

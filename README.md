@@ -13,6 +13,7 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 ## Edit
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
+- In Smart mode, use **Strength** to soften the correction. Batch Edit previews the selected photos as you change settings. **Show before** compares with the current projects. **Export copies** opens the export sheet with just the selected photos and leaves their saved edits intact. **Apply** saves changes to the projects. The + button in Batch Edit imports photos into the roll even if you cancel the edits.
 - Browse 24 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
 - Tap the title at the top and choose **Smart mode**. Use Auto, a brightness or mood, or Low light. Choose **Batch Edit** to apply those choices to photos in this roll. Each photo uses its own light and color readings, keeps its local adjustments and gets a backup in Versions when changed. Return to **Full editor** to fine-tune Adjust and HSL.
 - **Looks → Picks** recommends six of those looks based on the subject, lighting and colors. Each starts at a suggested intensity. Use All if you prefer to begin at 100%.

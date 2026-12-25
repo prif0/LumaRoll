@@ -72,9 +72,10 @@ struct ImportButton: View {
     @EnvironmentObject var studio: Studio
     @State private var selection: [PhotosPickerItem] = []
     var extended = false
+    var photosOnly = false
     var body: some View {
         PhotosPicker(selection: $selection, maxSelectionCount: 50, selectionBehavior: .ordered,
-                     matching: .any(of: [.images, .videos]), preferredItemEncoding: .current) {
+                     matching: photosOnly ? .images : .any(of: [.images, .videos]), preferredItemEncoding: .current) {
             if extended {
                 Label("Import from Photos", systemImage: "plus")
                     .font(.headline).foregroundStyle(Palette.base)
@@ -84,7 +85,7 @@ struct ImportButton: View {
                     .frame(width: 44, height: 44).contentShape(Rectangle())
             }
         }
-        .accessibilityLabel("Import photos or videos")
+        .accessibilityLabel(photosOnly ? "Add photos to this batch" : "Import photos or videos")
         .accessibilityIdentifier("import")
         .disabled(studio.locked || studio.importMessage != nil)
         .onChange(of: selection) { _, items in

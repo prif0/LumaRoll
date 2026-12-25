@@ -4,6 +4,7 @@ struct ProjectTile: View {
     @EnvironmentObject var studio: Studio
     let item: Project
     var exportPreview = false
+    var livePreview = false
     @State private var bitmap: CGImage?
     @State private var failed = false
     var body: some View {
@@ -30,9 +31,10 @@ struct ProjectTile: View {
             }
         }.task(id: item) {
             do {
+                if livePreview { try await Task.sleep(for: .milliseconds(140)) }
                 let result = try await PreviewEngine.shared.thumbnail(item, store: studio.store, projects: studio.projects)
                 if !Task.isCancelled { bitmap = result; failed = false }
-            } catch { if !Task.isCancelled { failed = true } }
+            } catch { if !Task.isCancelled { bitmap = nil; failed = true } }
         }
     }
 }

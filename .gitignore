@@ -1,0 +1,10 @@
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/
+*.ipa
+*.xcresult
+.DS_Store
+.xcodegen/
+reports/

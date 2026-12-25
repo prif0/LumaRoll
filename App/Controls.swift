@@ -1,0 +1,343 @@
+import SwiftUI
+
+struct Rail: View {
+    @EnvironmentObject var studio: Studio
+    let title: String
+    var value: Binding<Double>
+    var range: ClosedRange<Double> = 0...100
+    var step = 1.0
+    var baseline = 0.0
+    var display: String? = nil
+    var identifier: String? = nil
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Text(title).font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(width: 73, alignment: .leading).foregroundStyle(Palette.ink)
+            Slider(value: value, in: range, step: step) { Text(title) } onEditingChanged: { changing in
+                if changing { studio.startChange() } else { studio.finishChange() }
+            }
+            .accessibilityIdentifier(identifier ?? "slider-\(title)")
+            .accessibilityValue(display ?? String(Int(value.wrappedValue.rounded())))
+            Button {
+                value.wrappedValue = baseline
+            } label: {
+                Text(display ?? String(Int(value.wrappedValue.rounded())))
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .font(.system(.caption, design: .monospaced, weight: .medium))
+                    .foregroundStyle(value.wrappedValue == baseline ? Palette.muted : Palette.gold)
+                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("Reset \(title)")
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .padding(.horizontal, 17)
+        .frame(height: 46)
+    }
+}
+
+struct TabText: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    init(_ title: String, _ selected: Bool, action: @escaping () -> Void) {
+        self.title = title
+        self.selected = selected
+        self.action = action
+    }
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Palette.gold : Palette.muted)
+                .lineLimit(1).fixedSize().frame(minWidth: 44, minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    if selected { Capsule().fill(Palette.gold).frame(width: 16, height: 2).offset(y: -4) }
+                }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+struct ToolIcon: View {
+    let label: String
+    let icon: String
+    var selected = false
+    var changed = false
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 21, weight: .regular))
+                    .frame(width: 46, height: 46)
+                    .background(selected ? Palette.gold : Palette.tile, in: Circle())
+                    .foregroundStyle(selected ? Palette.base : Palette.ink)
+                    .overlay(alignment: .topTrailing) {
+                        if changed {
+                            Circle().fill(Palette.gold).frame(width: 8, height: 8)
+                                .overlay(Circle().stroke(Palette.surface, lineWidth: 1.4))
+                        }
+                    }
+                Text(label).font(.caption2.weight(.medium))
+                    .foregroundStyle(selected ? Palette.gold : Palette.muted).fixedSize()
+            }
+            .frame(minWidth: 65, minHeight: 74)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityValue(changed ? "Adjusted" : "")
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+}
+
+struct LooksPanel: View {
+    @EnvironmentObject var studio: Studio
+    @Binding var saving: Bool
+    let short: Bool
+    @State private var family = "All"
+    private var filters: [Look] { [.neutral] + Look.all.filter { family == "All" || $0.family == family } }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 13) {
+                        ForEach(Look.families, id: \.self) { name in
+                            TabText(name, family == name) { family = name }
+                                .accessibilityIdentifier("family-\(name)")
+                        }
+                    }.padding(.horizontal, 12)
+                }
+                IconButton("Save look", "bookmark") { saving = true }.accessibilityIdentifier("save-look")
+                    .padding(.trailing, 4)
+            }.frame(height: 44)
+            if family == "Saved", studio.library.recipes.isEmpty {
+                Button("Save your current look") { saving = true }
+                    .font(.subheadline).frame(maxHeight: .infinity)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 11) {
+                        if family == "Saved" {
+                            ForEach(studio.library.recipes) { recipe in
+                                Swatch(title: recipe.name, style: recipe.style, small: short,
+                                       selected: Edit().applyingStyle(studio.edit) == recipe.style) {
+                                    studio.set(studio.edit.applyingStyle(recipe.style))
+                                }
+                                .contextMenu {
+                                    Button("Remove look", systemImage: "trash", role: .destructive) {
+                                        studio.removeRecipe(recipe.id)
+                                    }
+                                }
+                            }
+                        } else {
+                            ForEach(filters) { look in
+                                Swatch(title: look.name, style: Edit(look: look.name), small: short,
+                                       selected: studio.edit.look == look.name) {
+                                    studio.change { $0.look = look.name; $0.amount = 100 }
+                                }.accessibilityIdentifier("look-\(look.name)")
+                            }
+                        }
+                    }.padding(.horizontal, 17)
+                }
+                .id(family)
+            }
+            if studio.edit.look != "Original" {
+                Rail(title: "Intensity", value: Binding(get: { studio.edit.amount },
+                     set: { new in studio.change { $0.amount = new } }), baseline: 100)
+            } else {
+                Text("Select a look to adjust its intensity").font(.caption)
+                    .foregroundStyle(Palette.muted).frame(height: 46)
+            }
+        }
+    }
+}
+
+struct Swatch: View {
+    @EnvironmentObject var studio: Studio
+    let title: String
+    let style: Edit
+    let small: Bool
+    let selected: Bool
+    let action: () -> Void
+    @State private var image: CGImage?
+    var body: some View {
+        let width: CGFloat = small ? 49 : 60
+        let height: CGFloat = small ? 54 : 70
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    Palette.tile
+                    if let image {
+                        Image(decorative: image, scale: 1).resizable().scaledToFill()
+                    }
+                }
+                .frame(width: width, height: height).clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 6).stroke(Palette.gold, lineWidth: 2.2).padding(-3)
+                    }
+                }
+                Text(title).font(.caption2.weight(selected ? .semibold : .regular)).lineLimit(1)
+                    .minimumScaleFactor(0.75).frame(width: width + 4)
+                    .foregroundStyle(selected ? Palette.gold : Palette.ink)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityLabel(title)
+        .task(id: studio.original.map { ObjectIdentifier($0) }) {
+            guard let source = studio.source else { return }
+            if let result = try? await PreviewEngine.shared.swatch(source, edit: style), !Task.isCancelled { image = result }
+        }
+    }
+}
+
+struct DialsPanel: View {
+    @EnvironmentObject var studio: Studio
+    let effects: Bool
+    let short: Bool
+    @State private var dial: Dial
+    init(effects: Bool, short: Bool) {
+        self.effects = effects
+        self.short = short
+        _dial = State(initialValue: effects ? .grain : .exposure)
+    }
+    private var set: [Dial] { effects ? Dial.effects : Dial.adjustments }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(effects ? "Textures & light" : "Light & tone").font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Reset group") {
+                    studio.change { edit in for tool in set { edit[tool] = 0 } }
+                }.font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
+            }.frame(height: 44).padding(.horizontal, 17)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(set) { tool in
+                        ToolIcon(label: tool.title, icon: tool.icon, selected: dial == tool,
+                                 changed: studio.edit[tool] != 0) { dial = tool }
+                            .accessibilityIdentifier("dial-\(tool.rawValue)")
+                    }
+                }.padding(.horizontal, 12)
+            }
+            Rail(title: dial.title, value: Binding(get: { studio.edit[dial] },
+                set: { new in studio.change { $0[dial] = new } }), range: dial.range)
+                .id(dial)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+struct ColorPanel: View {
+    @EnvironmentObject var studio: Studio
+    @State private var channel = Channel.red
+    @State private var field = "Hue"
+    private var path: WritableKeyPath<HSL, Double> {
+        if field == "Hue" { return \.hue }
+        if field == "Saturation" { return \.saturation }
+        return \.lightness
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(channel.rawValue.capitalized).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button("Reset color") { studio.change { $0[channel] = HSL() } }
+                    .font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
+            }.padding(.horizontal, 17).frame(height: 42)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 3) {
+                    ForEach(Channel.allCases) { color in
+                        Button { channel = color } label: {
+                            Circle().fill(Color(hue: color.center / 360, saturation: 0.76, brightness: 0.96))
+                                .frame(width: 28, height: 28)
+                                .overlay {
+                                    if channel == color {
+                                        Circle().stroke(Palette.ink, lineWidth: 2).padding(-4)
+                                    }
+                                    if studio.edit[color] != HSL() {
+                                        Circle().fill(.black.opacity(0.78)).frame(width: 7, height: 7)
+                                    }
+                                }.frame(width: 44, height: 44).contentShape(Circle())
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(color.rawValue.capitalized)
+                            .accessibilityAddTraits(channel == color ? .isSelected : [])
+                            .accessibilityIdentifier("channel-\(color.rawValue)")
+                    }
+                }.padding(.horizontal, 9)
+            }
+            HStack(spacing: 26) {
+                ForEach(["Hue", "Saturation", "Lightness"], id: \.self) { label in
+                    TabText(label, field == label) { field = label }
+                }
+            }
+            Rail(title: field, value: Binding(get: { studio.edit[channel][keyPath: path] },
+                    set: { new in studio.change { $0[channel][keyPath: path] = new } }), range: -100...100)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+struct CropPanel: View {
+    @EnvironmentObject var studio: Studio
+    @State private var control = "Zoom"
+    private var path: WritableKeyPath<Crop, Double> {
+        switch control {
+        case "Angle": return \.angle
+        case "Horizontal": return \.x
+        case "Vertical": return \.y
+        default: return \.zoom
+        }
+    }
+    private var limits: ClosedRange<Double> {
+        switch control {
+        case "Angle": return -25...25
+        case "Zoom": return 1...5
+        default: return -1...1
+        }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 2) {
+                IconButton("Rotate clockwise", "rotate.right") { studio.change { $0.crop.turns = ($0.crop.turns + 1) % 4 } }
+                    .accessibilityIdentifier("rotate")
+                IconButton("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right",
+                           selected: studio.edit.crop.mirrored) { studio.change { $0.crop.mirrored.toggle() } }
+                Spacer()
+                Button("Reset crop") { studio.change { $0.crop = Crop() } }
+                    .font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
+            }.padding(.leading, 6).padding(.trailing, 17)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(Aspect.allCases) { ratio in
+                        let selected = studio.edit.crop.aspect == ratio
+                        Button { studio.change { $0.crop.aspect = ratio } } label: {
+                            Text(ratio.rawValue).font(.subheadline.weight(.medium))
+                                .padding(.horizontal, 11).frame(minWidth: 48, minHeight: 34)
+                                .foregroundStyle(selected ? Palette.base : Palette.ink)
+                                .background(selected ? Palette.gold : Palette.tile, in: RoundedRectangle(cornerRadius: 7))
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("crop-\(ratio.rawValue)")
+                    }
+                }.padding(.horizontal, 16)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 17) {
+                    ForEach(["Zoom", "Angle", "Horizontal", "Vertical"], id: \.self) { label in
+                        TabText(label, control == label) { control = label }
+                    }
+                }.padding(.horizontal, 17)
+            }
+            Rail(title: control, value: Binding(get: { studio.edit.crop[keyPath: path] },
+                set: { new in studio.change { $0.crop[keyPath: path] = new } }),
+                 range: limits, step: control == "Angle" ? 0.1 : 0.01, baseline: control == "Zoom" ? 1 : 0,
+                 display: String(format: "%.2f", studio.edit.crop[keyPath: path])).id(control)
+        }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}

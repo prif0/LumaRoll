@@ -1,0 +1,406 @@
+import SwiftUI
+import PhotosUI
+import AVFoundation
+
+actor PreviewEngine {
+    static let shared = PreviewEngine()
+    func preview(_ source: CIImage, project: Project, store: MediaStore, projects: [Project], time: Double) throws -> CGImage {
+        try Task.checkCancellation()
+        let extras = try store.companions(for: project, in: projects, side: 1280)
+        let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created, companions: extras)
+        try Task.checkCancellation()
+        return try Images.bitmap(plan.render(source, time: time))
+    }
+    func swatch(_ source: CIImage, edit: Edit) throws -> CGImage {
+        try Task.checkCancellation()
+        let tile = source.fill(CGRect(x: 0, y: 0, width: 148, height: 174))
+        let plan = RenderPlan(edit: edit, input: tile.extent.size)
+        return try Images.bitmap(plan.render(tile))
+    }
+    func thumbnail(_ project: Project, store: MediaStore, projects: [Project]) async throws -> CGImage {
+        try Task.checkCancellation()
+        return try await store.thumbnail(project, all: projects)
+    }
+    func bitmap(_ input: CIImage) throws -> CGImage { try Images.bitmap(input) }
+}
+
+@MainActor
+final class Studio: ObservableObject {
+    @Published private(set) var library: Library
+    @Published private(set) var history = Timeline()
+    @Published private(set) var source: CIImage?
+    @Published private(set) var original: CGImage?
+    @Published private(set) var preview: CGImage?
+    @Published private(set) var player: AVPlayer?
+    @Published private(set) var preparing = false
+    @Published private(set) var loading = false
+    @Published private(set) var duration = 0.0
+    @Published private(set) var playhead = 0.0
+    @Published private(set) var importMessage: String?
+    @Published private(set) var locked = false
+    @Published var error: String?
+    @Published var notice: String?
+    @Published var clipboard: Edit?
+    @Published var showRoll = false
+    @Published var exportList: [Project] = []
+    @Published var showExport = false
+    let store: MediaStore
+    private var startEdit: Edit?
+    private var sourceTask: Task<Void, Never>?
+    private var renderTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private var noticeTask: Task<Void, Never>?
+    private var playTask: Task<Void, Never>?
+    private var importTask: Task<Void, Never>?
+    private var observer: Any?
+    private var dirty = false
+
+    init(store: MediaStore = MediaStore()) {
+        self.store = store
+        do {
+            library = try store.read()
+        } catch {
+            library = Library()
+            locked = true
+            self.error = StudioError.invalidLibrary.localizedDescription
+        }
+    }
+
+    var current: Project? { library.current }
+    var edit: Edit { current?.edit ?? Edit() }
+    var hasVideo: Bool { current?.isVideo == true }
+    var projects: [Project] { library.allProjects }
+    var editable: Bool { !locked && current != nil && !loading && source != nil }
+
+    func load() {
+        stopPlayback()
+        sourceTask?.cancel()
+        renderTask?.cancel()
+        source = nil
+        original = nil
+        preview = nil
+        duration = 0
+        playhead = 0
+        history = Timeline()
+        startEdit = nil
+        loading = false
+        guard let project = current else { return }
+        loading = true
+        sourceTask = Task {
+            do {
+                let seconds = project.isVideo ? try await MovieInfo.read(store.url(project)).seconds : 0
+                let position = seconds * project.edit.motion.start
+                let frame = try await store.still(project, side: 1536, second: position)
+                let bitmap = try await PreviewEngine.shared.bitmap(frame)
+                try Task.checkCancellation()
+                guard current?.id == project.id else { return }
+                duration = seconds
+                playhead = position
+                source = frame
+                original = bitmap
+                preview = bitmap
+                loading = false
+                render()
+            } catch {
+                if !Task.isCancelled { loading = false; self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func render() {
+        renderTask?.cancel()
+        guard let project = current, let source else { return }
+        let list = projects, point = playhead
+        renderTask = Task {
+            do {
+                if startEdit != nil { try await Task.sleep(for: .milliseconds(16)) }
+                let result = try await PreviewEngine.shared.preview(source, project: project, store: store,
+                                                                   projects: list, time: point)
+                try Task.checkCancellation()
+                preview = result
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func seek(_ seconds: Double) {
+        guard let project = current, project.isVideo, duration > 0 else { return }
+        stopPlayback()
+        let start = edit.motion.start * duration
+        let end = min(edit.motion.end * duration, max(0, duration - 0.05))
+        playhead = max(start, min(seconds, end))
+        let point = playhead
+        sourceTask?.cancel()
+        sourceTask = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(55))
+                let frame = try await store.still(project, side: 1536, second: point)
+                let bitmap = try await PreviewEngine.shared.bitmap(frame)
+                try Task.checkCancellation()
+                source = frame
+                original = bitmap
+                render()
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func togglePlayback() {
+        if player != nil || preparing {
+            let point = playhead
+            stopPlayback()
+            seek(point)
+            return
+        }
+        guard let item = current, item.isVideo else { return }
+        preparing = true
+        let all = projects, store = self.store
+        playTask = Task {
+            do {
+                let extras = try store.companions(for: item, in: all, side: 1280)
+                let movie = try await Movie.build(url: store.url(item), project: item, companions: extras, preview: true)
+                try Task.checkCancellation()
+                let instance = AVPlayer(playerItem: movie.playerItem())
+                let motion = item.edit.motion
+                let offset = (playhead - duration * motion.start) / motion.speed
+                if offset > 0 && offset < movie.duration.seconds - 0.1 {
+                    await instance.seek(to: CMTime(seconds: offset, preferredTimescale: 600),
+                                        toleranceBefore: .zero, toleranceAfter: .zero)
+                }
+                try Task.checkCancellation()
+                observer = instance.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10),
+                                                             queue: .main) { [weak self] point in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.player != nil, point.seconds.isFinite else { return }
+                        self.playhead = self.duration * motion.start + point.seconds * motion.speed
+                    }
+                }
+                player = instance
+                preparing = false
+                instance.play()
+            } catch {
+                if !Task.isCancelled { preparing = false; self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    func stopPlayback() {
+        playTask?.cancel()
+        preparing = false
+        if let observer { player?.removeTimeObserver(observer) }
+        observer = nil
+        player?.pause()
+        player = nil
+    }
+
+    func playbackEnded(_ notification: Notification, failed: Bool) {
+        guard let item = notification.object as? AVPlayerItem, item === player?.currentItem else { return }
+        stopPlayback()
+        seek(edit.motion.start * duration)
+        if failed { error = item.error?.localizedDescription ?? StudioError.badMovie.localizedDescription }
+    }
+
+    func startChange() {
+        if startEdit == nil { startEdit = edit }
+    }
+    func finishChange() {
+        if let startEdit { history.record(startEdit, edit) }
+        startEdit = nil
+        save()
+    }
+    func set(_ next: Edit) {
+        guard editable, next != edit else { return }
+        if startEdit == nil { history.record(edit, next) }
+        apply(next)
+    }
+    func change(_ mutate: (inout Edit) -> Void) {
+        var e = edit
+        mutate(&e)
+        set(e)
+    }
+    private func apply(_ next: Edit) {
+        guard let id = current?.id, let index = library.projects.firstIndex(where: { $0.id == id }) else { return }
+        stopPlayback()
+        let oldMotion = edit.motion
+        library.projects[index].edit = next
+        dirty = true
+        if hasVideo && oldMotion.start != next.motion.start { seek(next.motion.start * duration) }
+        else if hasVideo && oldMotion.end != next.motion.end { seek(max(0, next.motion.end * duration - 0.08)) }
+        else { render() }
+        saveTask?.cancel()
+        saveTask = Task {
+            try? await Task.sleep(for: .milliseconds(420))
+            if !Task.isCancelled { save() }
+        }
+    }
+    func undo() {
+        let previous = edit
+        let next = history.undo(previous)
+        apply(next)
+    }
+    func redo() {
+        let previous = edit
+        let next = history.redo(previous)
+        apply(next)
+    }
+
+    func save() {
+        guard !locked, dirty else { return }
+        do { try store.write(library); dirty = false }
+        catch { self.error = "Couldn’t save this edit. \(error.localizedDescription)" }
+    }
+
+    @discardableResult
+    private func commit(_ next: Library) -> Bool {
+        guard !locked else { return false }
+        do {
+            try store.write(next)
+            library = next
+            dirty = false
+            return true
+        } catch { self.error = error.localizedDescription; return false }
+    }
+
+    func pick(_ project: Project) {
+        var next = library
+        next.activeProject = project.id
+        if commit(next) {
+            showRoll = false
+            load()
+        }
+    }
+    func pickRoll(_ id: UUID) {
+        var next = library
+        next.activeRoll = id
+        next.activeProject = next.projects.first?.id
+        if commit(next) { load() }
+    }
+    func addRoll(_ name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        var next = library
+        let roll = Roll(name: String(title.prefix(45)))
+        next.rolls.append(roll)
+        next.activeRoll = roll.id
+        next.activeProject = nil
+        if commit(next) { load() }
+    }
+    func reorganize(_ id: UUID, _ destination: UUID) {
+        var next = library
+        next.activeProject = current?.id
+        next.reorder(id, before: destination)
+        commit(next)
+    }
+    func delete(_ ids: Set<UUID>) {
+        var next = library
+        let previous = current?.id
+        let removed = next.projects.filter { ids.contains($0.id) }
+        next.projects.removeAll { ids.contains($0.id) }
+        for i in next.rolls.indices {
+            for j in next.rolls[i].projects.indices {
+                var design = next.rolls[i].projects[j].edit.design
+                if let id = design.extraID, ids.contains(id) { design.extraID = nil }
+                if let id = design.thirdID, ids.contains(id) { design.thirdID = nil }
+                next.rolls[i].projects[j].edit.design = design
+            }
+        }
+        if let previous, ids.contains(previous) { next.activeProject = next.projects.first?.id }
+        guard commit(next) else { return }
+        for project in removed {
+            do { try store.remove(project) }
+            catch { self.error = "The project was removed but a local file could not be deleted." }
+        }
+        load()
+    }
+
+    func addSample() {
+        var next = library
+        let project = Project(file: "Amalfi.png")
+        next.projects.insert(project, at: 0)
+        next.activeProject = project.id
+        if commit(next) { showRoll = false; load() }
+    }
+    func addRecipe(_ name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        var next = library
+        next.recipes.append(Recipe(name: String(title.prefix(30)), style: Edit().applyingStyle(edit)))
+        if commit(next) { flash("Saved to Looks") }
+    }
+    func removeRecipe(_ id: UUID) {
+        var next = library
+        next.recipes.removeAll { $0.id == id }
+        commit(next)
+    }
+    func paste(_ ids: Set<UUID>, exact: Bool = false) {
+        guard let clipboard else { return }
+        var next = library
+        for i in next.projects.indices where ids.contains(next.projects[i].id) {
+            let original = next.projects[i].edit
+            var updated = exact ? clipboard : original.applyingStyle(clipboard)
+            // Clip timing belongs to the destination, even for a full visual paste.
+            updated.motion = original.motion
+            next.projects[i].edit = updated
+        }
+        let previous = edit
+        if commit(next) {
+            history.record(previous, edit)
+            render()
+            flash("Applied to \(ids.count) \(ids.count == 1 ? "item" : "items")")
+        }
+    }
+
+    func beginImport(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty, importMessage == nil, !locked else { return }
+        stopPlayback()
+        importMessage = "Preparing import"
+        importTask = Task {
+            var files = [Project]()
+            var failures = [String]()
+            for (index, item) in items.enumerated() {
+                if Task.isCancelled { break }
+                importMessage = "Importing \(index + 1) of \(items.count)"
+                do {
+                    guard let media = try await item.loadTransferable(type: PickedMedia.self)
+                    else { throw StudioError.unreadable }
+                    files.append(try await store.importFile(media))
+                } catch {
+                    if !Task.isCancelled { failures.append(error.localizedDescription) }
+                }
+            }
+            importMessage = nil
+            if !files.isEmpty {
+                var next = library
+                next.projects.insert(contentsOf: files, at: 0)
+                next.activeProject = files[0].id
+                if commit(next) {
+                    showRoll = false
+                    load()
+                    if files.count > 1 { flash("Imported \(files.count) items") }
+                } else { for file in files { try? store.remove(file) } }
+            }
+            if let failure = failures.first { error = "\(failures.count) couldn’t import. \(failure)" }
+        }
+    }
+    func cancelImport() { importTask?.cancel() }
+
+    func flash(_ message: String) {
+        noticeTask?.cancel()
+        notice = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    func export(_ projects: [Project]) {
+        guard !projects.isEmpty else { return }
+        stopPlayback()
+        save()
+        exportList = projects
+        showExport = true
+    }
+}

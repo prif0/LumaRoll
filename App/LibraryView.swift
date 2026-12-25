@@ -1,0 +1,348 @@
+import SwiftUI
+
+struct ProjectTile: View {
+    @EnvironmentObject var studio: Studio
+    let item: Project
+    @State private var bitmap: CGImage?
+    @State private var failed = false
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                Palette.tile
+                if let bitmap {
+                    Image(decorative: bitmap, scale: 1).resizable().scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                } else if failed {
+                    Image(systemName: "exclamationmark.triangle")
+                } else { ProgressView() }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+            .overlay(alignment: .bottomLeading) {
+                if item.isVideo || item.sample {
+                    Group {
+                        if item.isVideo { Image(systemName: "play.fill") } else { Text("Sample") }
+                    }.font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 4)
+                        .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 4)).padding(6)
+                }
+            }
+        }.task(id: item) {
+            do {
+                let result = try await PreviewEngine.shared.thumbnail(item, store: studio.store, projects: studio.projects)
+                if !Task.isCancelled { bitmap = result; failed = false }
+            } catch { if !Task.isCancelled { failed = true } }
+        }
+    }
+}
+
+struct RollView: View {
+    @EnvironmentObject var studio: Studio
+    @Environment(\.dismiss) private var dismiss
+    @State private var plan = false
+    @State private var selecting = false
+    @State private var selected = Set<UUID>()
+    @State private var confirmDelete = false
+    @State private var createRoll = false
+    @State private var rollName = ""
+    @State private var batch = false
+    @State private var pasteKind: Bool?
+    private var items: [Project] { studio.library.projects }
+    private var batchItems: [Project] { items.filter { selected.contains($0.id) } }
+    private var title: String { studio.library.rolls[studio.library.rollIndex].name }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                controls
+                if !items.isEmpty {
+                    ScrollView {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+                            ForEach(Array(items.enumerated()), id: \.element.id) { index, project in
+                                if plan && !selecting {
+                                    tile(project, index: index).draggable(project.id.uuidString)
+                                        .dropDestination(for: String.self) { values, _ in
+                                            guard let value = values.first, let from = UUID(uuidString: value),
+                                                  items.contains(where: { $0.id == from }) else { return false }
+                                            studio.reorganize(from, project.id)
+                                            return true
+                                        }
+                                        .accessibilityAction(named: "Move earlier") { move(index, -1) }
+                                        .accessibilityAction(named: "Move later") { move(index, 1) }
+                                } else { tile(project, index: index) }
+                            }
+                        }.padding(.horizontal, 3)
+                    }
+                    if selecting { batchActions }
+                    else if plan {
+                        Text("Drag to arrange the feed. Your Photos library stays unchanged.")
+                            .font(.footnote).foregroundStyle(Palette.muted).multilineTextAlignment(.center)
+                            .padding(.horizontal, 22).padding(.vertical, 15)
+                    }
+                } else {
+                    Spacer()
+                    ContentUnavailableView {
+                        Label("Empty roll", systemImage: "square.grid.3x3")
+                    } description: { Text("Choose photos and videos for this roll.") }
+                    actions: {
+                        ImportButton(extended: true)
+                        Button("Use sample") { studio.addSample() }.frame(minHeight: 44)
+                    }
+                    Spacer()
+                }
+            }
+            .background(Palette.base)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("roll-done")
+                }
+                ToolbarItem(placement: .principal) {
+                    Menu {
+                        ForEach(studio.library.rolls) { roll in
+                            Button { selected.removeAll(); selecting = false; studio.pickRoll(roll.id) } label: {
+                                if roll.id == studio.library.rolls[studio.library.rollIndex].id {
+                                    Label(roll.name, systemImage: "checkmark")
+                                } else { Text(roll.name) }
+                            }
+                        }
+                        Divider()
+                        Button("New roll", systemImage: "plus") { createRoll = true }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.caption.bold())
+                        }
+                    }.accessibilityLabel("Switch roll").accessibilityIdentifier("roll-menu")
+                }
+                ToolbarItem(placement: .topBarTrailing) { ImportButton() }
+            }.navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $batch) { ExportView(items: batchItems, all: studio.projects, store: studio.store) }
+            .alert("New roll", isPresented: $createRoll) {
+                TextField("Roll name", text: $rollName)
+                Button("Cancel", role: .cancel) { rollName = "" }
+                Button("Create") {
+                    studio.addRoll(rollName)
+                    selecting = false
+                    selected.removeAll()
+                    rollName = ""
+                }.disabled(rollName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .confirmationDialog("Remove \(selected.count) from this roll?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Remove projects", role: .destructive) {
+                    studio.delete(selected)
+                    selected.removeAll()
+                    selecting = false
+                }
+            } message: {
+                Text("This deletes their local copies and edits, including links from collages. Originals in Photos are untouched.")
+            }
+            .confirmationDialog("Apply copied edits to \(selected.count) items?",
+                                 isPresented: Binding(get: { pasteKind != nil }, set: { if !$0 { pasteKind = nil } }),
+                                 titleVisibility: .visible) {
+                Button("Apply edits") {
+                    studio.paste(selected, exact: pasteKind == true)
+                    selected.removeAll()
+                    selecting = false
+                }
+            } message: { Text("Existing edits in this selection will be replaced. Each video keeps its own timing and audio settings.") }
+        }
+    }
+    private func move(_ index: Int, _ distance: Int) {
+        guard items.indices.contains(index), items.indices.contains(index + distance) else { return }
+        studio.reorganize(items[index].id, items[index + distance].id)
+    }
+    private var controls: some View {
+        HStack(spacing: 13) {
+            if selecting {
+                Button(selected.count == items.count ? "Deselect all" : "Select all") {
+                    selected = selected.count == items.count ? [] : Set(items.map(\.id))
+                }.frame(minHeight: 44)
+                Spacer()
+                Text("\(selected.count) selected").font(.caption).foregroundStyle(Palette.muted)
+            } else {
+                TabText("Library", !plan) { plan = false }.accessibilityIdentifier("library-mode")
+                TabText("Feed planner", plan) { plan = true }.accessibilityIdentifier("plan-mode")
+            }
+            Spacer()
+            Button(selecting ? "Cancel" : "Select") {
+                selecting.toggle()
+                selected.removeAll()
+            }.frame(minHeight: 44).disabled(items.isEmpty).accessibilityIdentifier("select-items")
+        }.font(.subheadline).padding(.horizontal, 15).padding(.bottom, 6)
+    }
+
+    private func tile(_ item: Project, index: Int) -> some View {
+        let active = selected.contains(item.id)
+        return Button {
+            if selecting {
+                if active { selected.remove(item.id) } else { selected.insert(item.id) }
+            } else { studio.pick(item) }
+        } label: {
+            ProjectTile(item: item)
+                .aspectRatio(plan ? 0.8 : 1, contentMode: .fit)
+                .overlay(alignment: .topTrailing) {
+                    if selecting {
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).symbolRenderingMode(.palette)
+                            .foregroundStyle(active ? Palette.base : .white, Palette.gold)
+                            .background(Color.black.opacity(0.38), in: Circle()).padding(7)
+                    }
+                }
+                .overlay {
+                    if (selecting && active) || (!plan && !selecting && item.id == studio.current?.id) {
+                        Rectangle().strokeBorder(Palette.gold, lineWidth: 2.5)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(item.sample ? "Sample" : (item.isVideo ? "Video" : "Photo")) \(index + 1)")
+        .accessibilityIdentifier("project-\(index)")
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .contextMenu {
+            Button("Copy edits", systemImage: "doc.on.doc") {
+                studio.clipboard = item.edit
+                studio.flash("Edits copied")
+            }
+            if plan {
+                Button("Move earlier", systemImage: "arrow.left") { move(index, -1) }.disabled(index == 0)
+                Button("Move later", systemImage: "arrow.right") { move(index, 1) }.disabled(index + 1 >= items.count)
+            }
+        }
+    }
+
+    private var batchActions: some View {
+        HStack {
+            IconButton("Remove selected", "trash") { confirmDelete = true }
+            Spacer()
+            if selected.count == 1 {
+                Button("Copy") {
+                    studio.clipboard = batchItems.first?.edit
+                    studio.flash("Edits copied")
+                }.frame(minHeight: 44)
+                Spacer()
+            }
+            Menu("Paste") {
+                Button("Color and effects") { pasteKind = false }
+                Button("All visual edits") { pasteKind = true }
+            }.disabled(studio.clipboard == nil).frame(minWidth: 50, minHeight: 44)
+            Spacer()
+            Button("Export") { batch = true }.frame(minHeight: 44).accessibilityIdentifier("batch-export")
+        }.disabled(selected.isEmpty).padding(.horizontal, 17).padding(.vertical, 6)
+    }
+}
+
+struct ExportView: View {
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var studio: Studio
+    let items: [Project]
+    let all: [Project]
+    let store: MediaStore
+    @State private var format = PhotoFormat.jpeg
+    @State private var task: Task<Void, Never>?
+    @State private var progress = ""
+    @State private var failure: String?
+    @State private var files: [URL] = []
+    @State private var showingShare = false
+    @State private var folder: URL?
+    @State private var saving = false
+    private var hasImages: Bool { items.contains { !$0.isVideo } }
+    private var hasVideos: Bool { items.contains { $0.isVideo } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 21) {
+                    if let first = items.first {
+                        ProjectTile(item: first).frame(width: 124, height: 132)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .overlay(alignment: .bottomTrailing) {
+                                if items.count > 1 {
+                                    Text("×\(items.count)").font(.caption.bold())
+                                        .padding(5).background(.black.opacity(0.72), in: Capsule()).padding(6)
+                                }
+                            }
+                    }
+                    if hasImages {
+                        Picker("Photo format", selection: $format) {
+                            ForEach(PhotoFormat.allCases) { kind in Text(kind.rawValue).tag(kind) }
+                        }.pickerStyle(.segmented).disabled(task != nil)
+                    }
+                    VStack(spacing: 5) {
+                        if hasImages { Text("Full crop resolution · \(format == .jpeg ? "98% JPEG" : "Lossless PNG")") }
+                        if hasVideos { Text("MP4 video · Up to 4K") }
+                        Text("No watermark. Originals stay unchanged.")
+                    }.font(.footnote).foregroundStyle(Palette.muted)
+                    if let failure {
+                        Text(failure).font(.callout).foregroundStyle(Palette.gold).multilineTextAlignment(.center)
+                    }
+                    if task == nil {
+                        Button { run(saveToPhotos: true) } label: {
+                            Label("Save to Photos", systemImage: "square.and.arrow.down")
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 51)
+                                .foregroundStyle(Palette.base).background(Palette.gold, in: Capsule())
+                        }.accessibilityIdentifier("save-photos")
+                        Button { run(saveToPhotos: false) } label: {
+                            Label("Share or save to Files", systemImage: "square.and.arrow.up")
+                                .font(.headline).frame(maxWidth: .infinity, minHeight: 45)
+                        }.accessibilityIdentifier("share-files")
+                    } else {
+                        ProgressView().padding(.top, 5)
+                        Text(progress).font(.subheadline)
+                        Button("Cancel export", role: .cancel) { task?.cancel() }.disabled(saving).frame(minHeight: 44)
+                    }
+                }.padding(.horizontal, 26).padding(.vertical, 16)
+            }
+            .background(Palette.base.ignoresSafeArea()).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(items.count > 1 ? "Export \(items.count) items" : "Export")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }.disabled(task != nil).accessibilityIdentifier("close-export")
+                }
+            }
+        }
+        .presentationDetents([.fraction(0.76), .large])
+        .interactiveDismissDisabled(task != nil)
+        .sheet(isPresented: $showingShare, onDismiss: cleanup) { ShareFiles(files: files) }
+        .onDisappear { if !showingShare { cleanup() } }
+    }
+
+    private func cleanup() {
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
+        files = []
+    }
+
+    private func run(saveToPhotos: Bool) {
+        guard task == nil else { return }
+        cleanup()
+        failure = nil
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        folder = destination
+        task = Task { @MainActor in
+            defer { task = nil; saving = false }
+            do {
+                if saveToPhotos {
+                    progress = "Checking Photos access"
+                    try await MediaStore.authorizeSaving()
+                }
+                for (index, project) in items.enumerated() {
+                    try Task.checkCancellation()
+                    progress = "Rendering \(index + 1) of \(items.count)"
+                    let result = try await store.export(project, all: all, to: destination, format: format, index: index + 1)
+                    files.append(result)
+                }
+                try Task.checkCancellation()
+                if saveToPhotos {
+                    saving = true
+                    progress = "Saving to Photos"
+                    try await MediaStore.addToPhotos(files)
+                    cleanup()
+                    dismiss()
+                    studio.flash("Saved to Photos")
+                } else { showingShare = true }
+            } catch {
+                cleanup()
+                if !Task.isCancelled { failure = error.localizedDescription }
+            }
+        }
+    }
+}

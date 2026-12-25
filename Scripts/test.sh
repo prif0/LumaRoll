@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mkdir -p reports
+xcodebuild -version
+xcrun simctl list -j devices available > reports/devices.json
+device=$(python3 - <<'PY'
+import json, re
+data = json.load(open('reports/devices.json'))['devices']
+items = [(tuple(map(int,re.findall(r'\d+',k.split('iOS-')[-1]))),d['name'],d['udid'])
+         for k,v in data.items() if 'iOS-' in k for d in v if d['name'].startswith('iPhone')]
+for name in ['iPhone 17','iPhone 16 Pro','iPhone 16','iPhone 15']:
+    matches = [i for i in items if i[1] == name]
+    if matches:
+        print(max(matches)[2])
+        break
+else:
+    print(max(items)[2])
+PY
+)
+echo "Simulator $device"
+xcrun simctl boot "$device" || true
+xcodebuild -project LumaRoll.xcodeproj -scheme LumaRoll -configuration Debug \
+  -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/DerivedData \
+  -parallel-testing-enabled NO -resultBundlePath build/Checks.xcresult \
+  -quiet test 2>&1 | tee reports/tests.log

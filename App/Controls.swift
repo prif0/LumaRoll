@@ -324,7 +324,7 @@ struct Swatch: View {
             VStack(spacing: 6) {
                 ZStack {
                     Palette.tile
-                    if let image {
+                    if let image = style == Edit() ? studio.original : self.image {
                         Image(decorative: image, scale: 1).resizable().scaledToFill()
                     }
                 }
@@ -344,7 +344,7 @@ struct Swatch: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(title)
         .task(id: SwatchKey(source: studio.original.map { ObjectIdentifier($0) }, edit: style)) {
-            guard let source = studio.source else { return }
+            guard style != Edit(), let source = studio.source else { return }
             if let result = try? await PreviewEngine.shared.swatch(source, edit: style, meter: studio.current?.meter),
                !Task.isCancelled { image = result }
         }

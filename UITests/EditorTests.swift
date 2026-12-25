@@ -253,8 +253,13 @@ final class EditorTests: XCTestCase {
         hit("family-Favorites")
         XCTAssertTrue(app.buttons["look-Apricot"].isSelected)
         XCTAssertFalse(app.buttons["look-Roma"].exists)
+        let original = app.buttons["look-Original"].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: original)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 10), .completed)
         capture("16-Favorites")
-        hit("look-Original")
+        original.tap()
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: original)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 8), .completed)
         hit("tool-HSL")
         hit("pick-color")
         let picker = app.descendants(matching: .any)["point-picker"].firstMatch

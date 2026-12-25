@@ -199,6 +199,7 @@ struct Editor: View {
         .sheet(item: $review) { page in
             if page == .compare { SplitReview() }
             else if page == .detail { DetailReview() }
+            else if page == .saved { SavedLooks().modifier(StudioMessages()) }
             else { VersionList().modifier(StudioMessages()) }
         }
         .alert("Save look", isPresented: $savingLook) {
@@ -283,6 +284,10 @@ struct Editor: View {
                 }
                 Divider()
                 Button("Save look", systemImage: "bookmark") { savingLook = true }
+                Button("My looks", systemImage: "books.vertical") {
+                    studio.pausePlayback()
+                    review = .saved
+                }
                 Button("Copy edits", systemImage: "doc.on.doc") { studio.clipboard = studio.edit; studio.flash("Edits copied") }
                 if let copy = studio.clipboard {
                     Button("Paste color and effects", systemImage: "paintbrush") { studio.set(studio.edit.applyingStyle(copy)) }

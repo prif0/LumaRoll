@@ -400,7 +400,27 @@ final class Studio: ObservableObject {
     func removeRecipe(_ id: UUID) {
         var next = library
         next.recipes.removeAll { $0.id == id }
+        if next.importRecipeID == id { next.importRecipeID = nil }
         commit(next)
+    }
+    func setImportRecipe(_ id: UUID?) {
+        var next = library
+        guard id == nil || next.recipes.contains(where: { $0.id == id }) else { return }
+        next.importRecipeID = id
+        commit(next)
+    }
+    func renameRecipe(_ id: UUID, _ name: String) {
+        var next = library
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, let i = next.recipes.firstIndex(where: { $0.id == id }) else { return }
+        next.recipes[i].name = String(title.prefix(30))
+        commit(next)
+    }
+    func acceptRecipe(_ code: String) -> Bool {
+        guard let recipe = LookCode.decode(code) else { return false }
+        var next = library
+        next.recipes.insert(recipe, at: 0)
+        return commit(next)
     }
     func saveVersion() {
         guard let project = current, let i = library.projects.firstIndex(where: { $0.id == project.id }) else { return }
@@ -417,21 +437,29 @@ final class Studio: ObservableObject {
     }
 
     func batchAuto(_ ids: Set<UUID>, lowLight: Bool) {
+        batchChange(ids) { edit in
+            var adjusted = edit
+            var tone = edit.autoTone ?? AutoTone()
+            if tone.manual == nil { tone.manual = AutoTone.Manual() }
+            tone.lowLight = lowLight ? true : nil
+            adjusted.autoTone = tone
+            return adjusted
+        }
+    }
+    func batchChange(_ ids: Set<UUID>, _ change: (Edit) -> Edit) {
         var next = library
         let old = edit
         for i in next.projects.indices where ids.contains(next.projects[i].id) {
             var project = next.projects[i]
-            var tone = project.edit.autoTone ?? AutoTone()
-            if tone.manual == nil { tone.manual = AutoTone.Manual() }
-            tone.lowLight = lowLight ? true : nil
-            guard tone != project.edit.autoTone else { continue }
+            let newEdit = change(project.edit)
+            guard project.edit != newEdit else { continue }
             project.bookmarkEdit()
-            project.edit.autoTone = tone
+            project.edit = newEdit
             next.projects[i] = project
         }
         guard commit(next) else { return }
         if edit != old { history.record(old, edit); render() }
-        flash("Auto applied · prior edits in Versions")
+        flash("Applied · prior edits in Versions")
     }
 
     func paste(_ ids: Set<UUID>, exact: Bool = false) {
@@ -454,6 +482,7 @@ final class Studio: ObservableObject {
 
     func beginImport(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty, importMessage == nil, !locked else { return }
+        let recipe = library.importRecipe
         pausePlayback()
         importMessage = "Preparing import"
         importTask = Task {
@@ -465,7 +494,9 @@ final class Studio: ObservableObject {
                 do {
                     guard let media = try await item.loadTransferable(type: PickedMedia.self)
                     else { throw StudioError.unreadable }
-                    files.append(try await store.importFile(media))
+                    var project = try await store.importFile(media)
+                    if let recipe { project.edit = project.edit.applyingStyle(recipe.style) }
+                    files.append(project)
                 } catch {
                     if !Task.isCancelled { failures.append(error.localizedDescription) }
                 }
@@ -478,7 +509,8 @@ final class Studio: ObservableObject {
                 if commit(next) {
                     showRoll = false
                     load()
-                    if files.count > 1 { flash("Imported \(files.count) items") }
+                    if let recipe { flash("Applied \(recipe.name)") }
+                    else if files.count > 1 { flash("Imported \(files.count) items") }
                 } else { for file in files { try? store.remove(file) } }
             }
             if let failure = failures.first { error = "\(failures.count) couldn’t import. \(failure)" }

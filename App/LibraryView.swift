@@ -264,6 +264,17 @@ struct RollView: View {
             Menu {
                 Button("Auto balance") { applyAuto(false) }
                 Button("Recover low light") { applyAuto(true) }
+                if !studio.library.recipes.isEmpty {
+                    Section("Saved looks") {
+                        ForEach(studio.library.recipes) { recipe in
+                            Button(recipe.name) {
+                                studio.batchChange(selected) { $0.applyingStyle(recipe.style) }
+                                selected.removeAll()
+                                selecting = false
+                            }
+                        }
+                    }
+                }
             } label: {
                 Image(systemName: "wand.and.stars").frame(width: 44, height: 44)
             }.accessibilityLabel("Auto for selected items").accessibilityIdentifier("batch-auto")

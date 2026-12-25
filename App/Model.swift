@@ -302,6 +302,8 @@ struct Library: Codable {
     var favorites: Set<String>?
     var rolls = [Roll(name: "Camera roll", projects: [Project(file: "Amalfi.png", edit: Edit(look: "Riviera", amount: 80))])]
     var recipes = [Recipe]()
+    var importRecipeID: UUID?
+    var importRecipe: Recipe? { recipes.first { $0.id == importRecipeID } }
     var activeRoll: UUID?
     var activeProject: UUID?
     var rollIndex: Int { rolls.firstIndex { $0.id == activeRoll } ?? 0 }

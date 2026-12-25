@@ -327,6 +327,49 @@ final class LumaRollTests: XCTestCase {
     }
 
     @MainActor
+    func testSharedLooksArePrivateValidatedAndReusable() throws {
+        var style = Edit(look: "Apricot", amount: 62, crop: Crop(aspect: .portrait),
+                         design: Design(text: "PRIVATE PHOTO CAPTION"),
+                         motion: Motion(start: 0.1, end: 0.8), autoTone: AutoTone(light: .lighter))
+        style[.blue] = HSL(hue: 10, saturation: 12)
+        style[.shadows] = 19
+        style.colorMix = 77
+        style.lightPoint = CGPoint(x: 0.2, y: 0.7)
+        let recipe = Recipe(name: "Morning", style: style)
+        let code = try XCTUnwrap(LookCode(recipe).encode())
+        let json = try XCTUnwrap(Data(base64Encoded: String(code.dropFirst(LookCode.prefix.count))))
+        let string = String(decoding: json, as: UTF8.self)
+        for privateValue in [recipe.id.uuidString, "PRIVATE PHOTO CAPTION", "lightPoint", "design", "crop", "motion", "file"] {
+            XCTAssertFalse(string.contains(privateValue))
+        }
+        let received = try XCTUnwrap(LookCode.decode(code))
+        XCTAssertNotEqual(recipe.id, received.id)
+        XCTAssertEqual(received.style, Edit().applyingStyle(style))
+        XCTAssertNil(LookCode.decode("not a look"))
+        XCTAssertNil(LookCode.decode(LookCode.prefix + String(repeating: "A", count: 17000)))
+        var invalid = recipe
+        invalid.style.amount = 400
+        XCTAssertNil(LookCode.decode(try XCTUnwrap(LookCode(invalid).encode())))
+        invalid.style = Edit(look: "fake")
+        XCTAssertNil(LookCode.decode(try XCTUnwrap(LookCode(invalid).encode())))
+        invalid.style = Edit(channels: [.orange: HSL(lightness: -101)])
+        XCTAssertNil(LookCode.decode(try XCTUnwrap(LookCode(invalid).encode())))
+        let app = Studio(store: store)
+        XCTAssertTrue(app.acceptRecipe(code))
+        XCTAssertNil(app.library.importRecipe)
+        let saved = try XCTUnwrap(app.library.recipes.first)
+        app.setImportRecipe(saved.id)
+        app.renameRecipe(saved.id, "Apricot glow")
+        XCTAssertEqual(try store.read().importRecipe?.name, "Apricot glow")
+        app.batchChange(Set(app.library.projects.map(\.id))) { $0.applyingStyle(saved.style) }
+        XCTAssertEqual(app.current?.edit, received.style)
+        XCTAssertEqual(app.current?.versions?.count, 1)
+        app.removeRecipe(saved.id)
+        XCTAssertNil(try store.read().importRecipeID)
+        XCTAssertEqual(app.current?.edit, received.style)
+    }
+
+    @MainActor
     func testBatchAutoVersionsAndRestore() throws {
         var library = Library()
         var second = Project(file: "Amalfi.png")

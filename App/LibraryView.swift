@@ -279,6 +279,10 @@ struct RollView: View {
 }
 
 struct ExportView: View {
+    private struct SharePayload: Identifiable {
+        let id = UUID()
+        let files: [URL]
+    }
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var studio: Studio
     let items: [Project]
@@ -289,7 +293,7 @@ struct ExportView: View {
     @State private var progress = ""
     @State private var failure: String?
     @State private var files: [URL] = []
-    @State private var showingShare = false
+    @State private var share: SharePayload?
     @State private var folder: URL?
     @State private var saving = false
     private var hasImages: Bool { items.contains { !$0.isVideo } }
@@ -349,8 +353,8 @@ struct ExportView: View {
         }
         .presentationDetents([.fraction(0.76), .large])
         .interactiveDismissDisabled(task != nil)
-        .sheet(isPresented: $showingShare, onDismiss: cleanup) { ShareFiles(files: files) }
-        .onDisappear { if !showingShare { cleanup() } }
+        .sheet(item: $share, onDismiss: cleanup) { payload in ShareFiles(files: payload.files) }
+        .onDisappear { if share == nil { cleanup() } }
     }
 
     private func cleanup() {
@@ -386,7 +390,7 @@ struct ExportView: View {
                     cleanup()
                     dismiss()
                     studio.flash("Saved to Photos")
-                } else { showingShare = true }
+                } else { share = SharePayload(files: files) }
             } catch {
                 cleanup()
                 if !Task.isCancelled { failure = error.localizedDescription }

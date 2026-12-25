@@ -30,18 +30,34 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
-    func testImportMovieFromSystemPickerAndPlay() {
+    private func tapPickerTile(_ tile: XCUIElement) {
+        // The out-of-process Photos grid exposes thumbnail frames even when its
+        // containing accessibility group covers the cell's default tap point.
+        let frame = tile.frame
+        let window = app.frame
+        XCTAssertGreaterThan(frame.width, 20)
+        XCTAssertTrue(window.contains(CGPoint(x: frame.midX, y: frame.midY)))
+        let point = CGVector(dx: (frame.midX - window.minX) / window.width,
+                             dy: (frame.midY - window.minY) / window.height)
+        app.coordinate(withNormalizedOffset: point).tap()
+    }
+
+    private func importFixture(withPhoto: Bool) {
         hit("import")
         let match = NSPredicate(format: "label BEGINSWITH[c] 'Video,' OR label BEGINSWITH[c] 'Video ' OR label CONTAINS[c] '0:03'")
         let clip = app.images.matching(match).firstMatch
         let ready = clip.waitForExistence(timeout: 24)
         if !ready { attachTree("Picker accessibility") }
-        capture("06-Import")
+        if !withPhoto { capture("06-Import") }
         XCTAssertTrue(ready, "The seeded video must be accessible in the picker")
-        clip.tap()
-        let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 6))
-        photo.tap()
+        tapPickerTile(clip)
+        if withPhoto {
+            let photo = app.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo,'")).firstMatch
+            XCTAssertTrue(photo.waitForExistence(timeout: 6))
+            tapPickerTile(photo)
+            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: photo)
+            XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 6), .completed)
+        }
         let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'Done' OR label == 'Open'")).firstMatch
         if !add.waitForExistence(timeout: 6) { attachTree("Selection") }
         XCTAssertTrue(add.exists)
@@ -50,6 +66,11 @@ final class EditorTests: XCTestCase {
         if !play.waitForExistence(timeout: 18) { attachTree("Import outcome") }
         XCTAssertTrue(play.exists)
         waitUntilEnabled(play)
+    }
+
+    func testImportMovieFromSystemPickerAndPlay() {
+        importFixture(withPhoto: false)
+        let play = app.buttons["play"]
         hit("tool-Video")
         XCTAssertGreaterThanOrEqual(play.frame.width, 44)
         XCTAssertGreaterThanOrEqual(play.frame.height, 44)
@@ -69,12 +90,27 @@ final class EditorTests: XCTestCase {
         let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Play clip'"), object: play)
         XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 5), .completed)
         XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    func testMixedMediaSelectionAndOrder() {
+        importFixture(withPhoto: true)
         hit("library")
         hit("plan-mode")
         XCTAssertTrue(app.buttons["project-2"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.buttons["project-0"].label, "Video 1")
         XCTAssertEqual(app.buttons["project-1"].label, "Photo 2")
         capture("12-Planner")
+    }
+
+    func testShareSheetReceivesRenderedPhoto() {
+        hit("export")
+        hit("share-files")
+        let systemAction = app.descendants(matching: .any).matching(NSPredicate(format:
+            "label == 'Save to Files' OR label == 'Save Image' OR label == 'Copy Photo' OR label == 'Add to Album' OR label BEGINSWITH 'LumaRoll-001'")).firstMatch
+        let ready = systemAction.waitForExistence(timeout: 20)
+        if !ready { attachTree("Share sheet") }
+        capture("13-Sharing")
+        XCTAssertTrue(ready, "The system share sheet must present a rendered file")
     }
 
     private func attachTree(_ title: String) {

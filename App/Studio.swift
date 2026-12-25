@@ -16,14 +16,15 @@ actor PreviewEngine {
         } else {
             input = source
         }
-        let plan = RenderPlan(edit: project.edit, input: input.extent.size, date: project.created, companions: extras)
+        let plan = RenderPlan(edit: project.edit, input: input.extent.size, date: project.created,
+                              companions: extras, meter: project.meter)
         try Task.checkCancellation()
         return try Images.bitmap(plan.render(input, time: time))
     }
-    func swatch(_ source: CIImage, edit: Edit) throws -> CGImage {
+    func swatch(_ source: CIImage, edit: Edit, meter: PhotoMeter?) throws -> CGImage {
         try Task.checkCancellation()
         let tile = source.fill(CGRect(x: 0, y: 0, width: 148, height: 174))
-        let plan = RenderPlan(edit: edit, input: tile.extent.size)
+        let plan = RenderPlan(edit: edit, input: tile.extent.size, meter: meter)
         return try Images.bitmap(plan.render(tile))
     }
     func thumbnail(_ project: Project, store: MediaStore, projects: [Project]) async throws -> CGImage {
@@ -102,9 +103,12 @@ final class Studio: ObservableObject {
                 let seconds = project.isVideo ? try await MovieInfo.read(store.url(project)).seconds : 0
                 let position = seconds * project.edit.motion.start
                 let frame = try await store.still(project, side: 1536, second: position)
+                let meter = try await store.meter(for: project)
                 let bitmap = try await PreviewEngine.shared.bitmap(frame)
                 try Task.checkCancellation()
-                guard current?.id == project.id else { return }
+                guard current?.id == project.id,
+                      let index = library.projects.firstIndex(where: { $0.id == project.id }) else { return }
+                library.projects[index].meter = meter
                 duration = seconds
                 playhead = position
                 source = frame

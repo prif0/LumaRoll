@@ -22,12 +22,26 @@ struct Look: Identifiable, Equatable {
     }
 
     static let neutral = Look("Original", "All")
-    static let families = ["All", "Film", "Sun", "Soft", "Night", "Coast", "Mono", "Saved"]
+    static let families = ["All", "Italia", "Film", "Sun", "Soft", "Night", "Coast", "Mono", "Saved"]
     static let all: [Look] = [
         // Contrast, saturation, warmth, magenta, black lift, light, shadow split.
         Look("Riviera", "Film", 1.14, 1.12, 0.070, 0.008, 0.035, 0.018, 0.100),
         Look("Muse",    "Film", 0.94, 0.82, 0.049, 0.034, 0.078, 0.010, 0.038),
         Look("Roma",    "Film", 1.22, 0.85, 0.095, 0.010, 0.042,-0.032, 0.085),
+        // Riviera variations: soft morning, pastel, bright water, midday, sunset and blue hour.
+        Look("Capri",   "Italia", 1.04, 1.06, 0.041, 0.000, 0.029, 0.042, 0.071),
+        Look("Rosa",    "Italia", 0.96, 0.91, 0.060, 0.040, 0.067, 0.028, 0.043),
+        Look("Lido",    "Italia", 1.13, 1.16, 0.031,-0.020, 0.030, 0.005, 0.147),
+        Look("Sole",    "Italia", 1.19, 1.23, 0.088, 0.000, 0.020, 0.012, 0.095),
+        Look("Corallo", "Italia", 1.08, 1.14, 0.104, 0.032, 0.056,-0.012, 0.052),
+        Look("Procida", "Italia", 1.20, 1.02,-0.017, 0.019, 0.035,-0.050, 0.081),
+        // Roma variations: creamy skin tones, sunlit stone, olive, terracotta, espresso and dusk.
+        Look("Seta",    "Italia", 1.00, 0.83, 0.050, 0.022, 0.071, 0.019, 0.017),
+        Look("Piazza",  "Italia", 1.11, 0.82, 0.089,-0.003, 0.046, 0.022, 0.069),
+        Look("Oliva",   "Italia", 1.15, 0.76, 0.073,-0.031, 0.048,-0.021, 0.035),
+        Look("Terra",   "Italia", 1.21, 0.97, 0.124, 0.022, 0.045,-0.047, 0.036),
+        Look("Caffè",   "Italia", 1.27, 0.72, 0.088, 0.008, 0.028,-0.073, 0.030),
+        Look("Notte",   "Italia", 1.31, 0.90, 0.040, 0.022, 0.014,-0.078, 0.143),
         Look("Super 4", "Film", 1.17, 1.28,-0.015,-0.026, 0.032, 0.005, 0.114),
         Look("Linen",   "Film", 0.90, 0.72, 0.080, 0.004, 0.065, 0.043, 0.013),
         Look("Fresco",  "Film", 1.08, 0.95,-0.024, 0.014, 0.094,-0.028, 0.090),
@@ -86,17 +100,21 @@ enum ColorLab {
         return result
     }()
 
-    static func cube(_ edit: Edit) -> Data? {
+    static func cube(_ edit: Edit, meter: PhotoMeter? = nil) -> Data? {
         let look = Look.named(edit.look)
         let mix = look == .neutral ? 0 : edit.amount / 100
+        let auto = edit.autoTone.flatMap { mode in
+            meter.map { AdaptiveGrade(mode, meter: $0, look: look, mix: mix) }
+        }
+        let italian = look.family == "Italia" && mix > 0
         let active = Channel.allCases.compactMap { c -> (Double, HSL)? in
             guard let values = edit.channels[c] else { return nil }
             return (c.center, values)
         }
         let tone: [Dial] = [.highlights, .shadows, .whites, .blacks, .warmth, .tint, .fade]
         let knobs = tone.map { edit[$0] / 100 }
-        guard mix > 0 || !active.isEmpty || knobs.contains(where: { $0 != 0 }) else { return nil }
-        let key = "\(look.name)/\(mix)/\(knobs)/\(active)" as NSString
+        guard auto != nil || mix > 0 || !active.isEmpty || knobs.contains(where: { $0 != 0 }) else { return nil }
+        let key = "\(look.name)/\(mix)/\(knobs)/\(active)/\(String(describing: auto))" as NSString
         if let data = cache.object(forKey: key) { return data as Data }
         let n = dimension
         var samples = [Float]()
@@ -125,6 +143,26 @@ enum ColorLab {
                     var rgb = SIMD3(grade(r) + temp + split + magenta * 0.48,
                                     grade(g) - magenta * 0.7 - split * 0.14,
                                     grade(b) - temp * 0.95 - split * 0.58 + magenta * 0.33)
+                    if italian {
+                        // Keep reds and oranges from oversaturating, shift ocean blues toward teal.
+                        let warm = max(0, r - b) * mix
+                        let water = max(0, b - r) * max(0, g - r) * mix
+                        rgb.y += warm * 0.033 + water * look.split * 0.56
+                        rgb.x -= warm * 0.046
+                        rgb.z += warm * 0.046 - water * 0.043
+                    }
+                    if let auto { rgb = auto.apply(rgb, luma: l) }
+                    if italian || auto != nil {
+                        let weight = auto != nil ? 1 : mix
+                        for k in 0..<3 {
+                            let v = rgb[k]
+                            let rolled: Double
+                            if v > 0.82 { rolled = 1 - 0.18 / (1 + (v - 0.82) / 0.18) }
+                            else if v < 0.10 { rolled = 0.10 / (1 + (0.10 - v) / 0.10) }
+                            else { continue }
+                            rgb[k] += (rolled - v) * weight * 0.77
+                        }
+                    }
                     if !active.isEmpty { rgb = selective(rgb, active) }
                     samples.append(Float(clamp(rgb.x)))
                     samples.append(Float(clamp(rgb.y)))

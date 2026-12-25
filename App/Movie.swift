@@ -131,7 +131,7 @@ struct Movie {
         let s = preview ? min(1, 1440 / max(crop.width, crop.height)) : 1
         let working = CGSize(width: oriented.width * s, height: oriented.height * s)
         let plan = RenderPlan(edit: project.edit, input: working, date: project.created, movie: true,
-                              companions: companions)
+                              companions: companions, meter: project.meter)
         let renderSpec = AVMutableVideoComposition()
         renderSpec.customVideoCompositorClass = MovieCompositor.self
         renderSpec.instructions = [MovieInstruction(track: video.trackID, duration: duration,

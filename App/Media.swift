@@ -72,18 +72,25 @@ struct MediaStore {
 
     func importFile(_ media: PickedMedia) async throws -> Project {
         defer { try? FileManager.default.removeItem(at: media.url) }
+        let preview: CIImage
         if media.movie {
             _ = try await MovieInfo.read(media.url)
-            _ = try await MovieInfo.frame(media.url, at: 0, maxSide: 100)
+            preview = try await MovieInfo.frame(media.url, at: 0, maxSide: 320)
         } else {
-            _ = try Images.load(media.url, maxSide: 100)
+            preview = try Images.load(media.url, maxSide: 320)
         }
         try Task.checkCancellation()
         try FileManager.default.createDirectory(at: originals, withIntermediateDirectories: true)
         let filename = UUID().uuidString + "." + media.url.pathExtension
         let target = originals.appendingPathComponent(filename)
         try FileManager.default.moveItem(at: media.url, to: target)
-        return Project(file: filename, isVideo: media.movie)
+        return Project(file: filename, isVideo: media.movie, meter: PhotoMeter.read(preview))
+    }
+
+    func meter(for project: Project) async throws -> PhotoMeter {
+        if let saved = project.meter { return saved }
+        let reference = try await still(project, side: 320, second: 0)
+        return PhotoMeter.read(reference)
     }
 
     func remove(_ project: Project) throws {
@@ -118,12 +125,16 @@ struct MediaStore {
         let source = try await still(project, side: side)
         try Task.checkCancellation()
         let extras = try companions(for: project, in: all, side: side)
-        let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created, companions: extras)
+        let reading = project.edit.autoTone == nil ? nil : try await meter(for: project)
+        let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created,
+                              companions: extras, meter: reading)
         return try Images.bitmap(plan.render(source))
     }
 
     func export(_ project: Project, all: [Project], to folder: URL, format: PhotoFormat,
                 index: Int = 1) async throws -> URL {
+        var project = project
+        if project.edit.autoTone != nil { project.meter = try await meter(for: project) }
         let sourceURL = try url(project)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = project.isVideo ? "mp4" : format.fileExtension
@@ -136,7 +147,8 @@ struct MediaStore {
         } else {
             try autoreleasepool {
                 let source = try Images.load(sourceURL)
-                let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created, companions: extras)
+                let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created,
+                                      companions: extras, meter: project.meter)
                 // Re-encoding must not carry camera IDs, original GPS or EXIF orientation
                 // into a shared file. Orientation has already been applied to the pixels.
                 let image = plan.render(source).settingProperties([:])

@@ -33,8 +33,8 @@ final class LumaRollTests: XCTestCase {
     func testPresetBankIsDistinctAndAmountZeroIsNeutral() throws {
         let source = try input(130)
         let original = try signature(source)
-        XCTAssertEqual(Look.all.count, 48)
-        XCTAssertEqual(Set(Look.all.map(\.name)).count, 48)
+        XCTAssertEqual(Look.all.count, 60)
+        XCTAssertEqual(Set(Look.all.map(\.name)).count, 60)
         var prints = Set<Data>()
         for look in Look.all {
             try autoreleasepool {
@@ -48,7 +48,7 @@ final class LumaRollTests: XCTestCase {
                 XCTAssertNil(ColorLab.cube(neutral))
             }
         }
-        XCTAssertEqual(prints.count, 48)
+        XCTAssertEqual(prints.count, 60)
     }
 
     func testAllDialsChangePixelsAndClamp() throws {
@@ -448,7 +448,8 @@ final class LumaRollTests: XCTestCase {
         XCTAssertLessThan(Double(diff) / Double(before.count), 17, "Portrait output must match the source orientation")
         clip.edit = Edit(look: "Siena", crop: Crop(aspect: .square, turns: 1),
                         design: Design(layout: .negative, mat: .charcoal, text: "Test"),
-                        motion: Motion(start: 0.15, end: 0.85, speed: 1.5, fps: 8))
+                        motion: Motion(start: 0.15, end: 0.85, speed: 1.5, fps: 8),
+                        autoTone: AutoTone(light: .lighter, character: .bold))
         for muted in [false, true] {
             clip.edit.motion.muted = muted
             let url = try await store.export(clip, all: [clip], to: temp, format: .png, index: muted ? 2 : 3)

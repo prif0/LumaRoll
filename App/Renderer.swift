@@ -70,11 +70,11 @@ struct RenderPlan {
     var rect: CGRect { CGRect(origin: .zero, size: size) }
 
     init(edit: Edit, input: CGSize, date: Date = Date(), movie: Bool = false,
-         companions: [UUID: CIImage] = [:]) {
+         companions: [UUID: CIImage] = [:], meter: PhotoMeter? = nil) {
         self.edit = edit
         self.companions = companions
         size = edit.crop.outputSize(for: input, movie: movie)
-        grade = ColorLab.cube(edit)
+        grade = ColorLab.cube(edit, meter: meter)
         art = Artwork.overlay(edit, size: size, date: date)
     }
 

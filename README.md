@@ -13,7 +13,9 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 ## Edit
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
-- Browse 48 original **Looks** and adjust intensity. The bookmark saves a reusable combination of color, adjustments and effects. Find saved looks at the end of the category strip.
+- Browse 60 original **Looks** and adjust intensity. Under **Italia**, try Capri or Lido for Riviera-inspired daylight, Seta and Piazza for gentle Roma tones, or Caffè and Notte for a moodier finish.
+- Tap **Auto** in Looks to balance the original photo’s light, contrast and color. Pick **Darker**, **Balanced** or **Lighter**, then **Soft**, **Natural** or **Bold**. Tap **Done** to keep editing. Auto stays active across preset changes. **Turn off Auto** leaves the preset and manual controls intact. Choosing Original clears the preset and Auto.
+- The bookmark saves a reusable combination of color, adjustments and effects. Find saved looks at the end of the category strip. Auto adapts separately to each project when you paste a style. A video uses the first frame as its reference to keep the grade consistent.
 - **Adjust** offers 16 controls. **HSL** edits eight color bands. **Effects** includes grain, dust, light leaks, shadows, scratches and more. Tap a slider’s number to restore its default.
 - Under **Crop**, choose an aspect ratio and drag or pinch the image. The angle, zoom and position sliders give precise alternatives.
 - **Studio** offers 21 base layouts including the clean canvas, photographic borders, titles and multi-panel prints. Open **Templates** for 160 ready-to-edit combinations of 16 layouts and ten collections, each with its own print mark, palette and lettering. Choose a canvas, tap a preview and apply it. Existing custom captions are preserved. Multi-photo layouts can draw from up to three other originals in the same roll or use detail crops.
@@ -40,3 +42,5 @@ python3 Scripts/verify.py build/LumaRoll.ipa
 The Actions workflow packages the device app only after simulator tests pass. It uploads the IPA and SHA-256 plus a separate test report with screenshots. The verification script checks the archive, arm64 Mach-O platform, executable permissions, assets, privacy manifest and absence of provisioning profiles, signatures or test media.
 
 The test clip is synthetic color bars with a silent AAC track and 90° display metadata. It contains no copyrighted music. The sample photo and app icon were made with image generation. Apple’s system fonts and symbols are loaded by the OS.
+
+The [scikit-image sample photographs](https://scikit-image.org/docs/stable/api/skimage.data.html) in Tests are test fixtures only. The astronaut portrait is from NASA and the rocket launch from SpaceX, both public domain. Rachel Michetti contributed coffee and Stefan van der Walt contributed Chelsea under CC0. Files came from [scikit-image v0.25.2](https://github.com/scikit-image/scikit-image/tree/v0.25.2/skimage/data).

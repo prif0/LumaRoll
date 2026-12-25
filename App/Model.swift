@@ -216,6 +216,7 @@ struct Edit: Codable, Equatable {
     var crop = Crop()
     var design = Design()
     var motion = Motion()
+    var autoTone: AutoTone?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }
@@ -234,6 +235,7 @@ struct Edit: Codable, Equatable {
         copy.amount = source.amount
         copy.values = source.values
         copy.channels = source.channels
+        copy.autoTone = source.autoTone
         return copy
     }
 }
@@ -244,6 +246,7 @@ struct Project: Identifiable, Codable, Equatable {
     var isVideo = false
     var edit = Edit()
     var created = Date()
+    var meter: PhotoMeter?
     var sample: Bool { file == "Amalfi.png" }
     var name: String {
         if sample { return "Amalfi" }

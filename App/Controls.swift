@@ -98,10 +98,38 @@ struct LooksPanel: View {
     @Binding var saving: Bool
     let short: Bool
     @State private var family = "All"
+    @State private var autoOpen = false
     private var filters: [Look] { [.neutral] + Look.all.filter { family == "All" || $0.family == family } }
     var body: some View {
         VStack(spacing: 0) {
+            if autoOpen && studio.edit.autoTone != nil {
+                AutoControls { autoOpen = false }
+            } else {
+                browser
+            }
+        }
+        .onChange(of: studio.current?.id) { _, _ in autoOpen = false }
+        .onChange(of: studio.edit.autoTone) { _, value in if value == nil { autoOpen = false } }
+    }
+
+    @ViewBuilder private var browser: some View {
             HStack(spacing: 0) {
+                Button {
+                    if studio.edit.autoTone == nil { studio.change { $0.autoTone = AutoTone() } }
+                    autoOpen = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: studio.edit.autoTone == nil ? "wand.and.stars" : "checkmark")
+                        Text("Auto")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.gold).padding(.horizontal, 12)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("auto")
+                .accessibilityValue(studio.edit.autoTone == nil ? "Off" : "On")
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                Divider().frame(height: 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 13) {
                         ForEach(Look.families, id: \.self) { name in
@@ -133,9 +161,13 @@ struct LooksPanel: View {
                             }
                         } else {
                             ForEach(filters) { look in
-                                Swatch(title: look.name, style: Edit(look: look.name), small: short,
+                                Swatch(title: look.name, style: Edit(look: look.name, autoTone: look == .neutral ? nil : studio.edit.autoTone), small: short,
                                        selected: studio.edit.look == look.name) {
-                                    studio.change { $0.look = look.name; $0.amount = 100 }
+                                    studio.change {
+                                        $0.look = look.name
+                                        $0.amount = 100
+                                        if look == .neutral { $0.autoTone = nil }
+                                    }
                                 }.accessibilityIdentifier("look-\(look.name)")
                             }
                         }
@@ -150,7 +182,41 @@ struct LooksPanel: View {
                 Text("Select a look to adjust its intensity").font(.caption)
                     .foregroundStyle(Palette.muted).frame(height: 46)
             }
-        }
+    }
+}
+
+private struct AutoControls: View {
+    @EnvironmentObject var studio: Studio
+    let close: () -> Void
+    private var tone: AutoTone { studio.edit.autoTone ?? AutoTone() }
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Auto", systemImage: "wand.and.stars").foregroundStyle(Palette.gold)
+                Text(studio.edit.look == "Original" ? "No preset" : studio.edit.look)
+                    .foregroundStyle(Palette.muted).lineLimit(1)
+                Spacer()
+                Button("Done", action: close).frame(minWidth: 52, minHeight: 44)
+                    .accessibilityIdentifier("auto-done")
+            }.font(.subheadline.weight(.semibold))
+            Picker("Brightness", selection: Binding(get: { tone.light }, set: { light in
+                studio.change { $0.autoTone?.light = light }
+            })) {
+                ForEach(AutoTone.Light.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }.pickerStyle(.segmented).frame(minHeight: 44)
+            Picker("Contrast and color", selection: Binding(get: { tone.character }, set: { character in
+                studio.change { $0.autoTone?.character = character }
+            })) {
+                ForEach(AutoTone.Character.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+            }.pickerStyle(.segmented).frame(minHeight: 44)
+            HStack {
+                Button("Turn off Auto") { studio.change { $0.autoTone = nil }; close() }
+                    .accessibilityIdentifier("auto-off").frame(minHeight: 44)
+                Spacer()
+                Button("Reset Auto") { studio.change { $0.autoTone = AutoTone() } }
+                    .frame(minHeight: 44).disabled(tone == AutoTone())
+            }.font(.subheadline)
+        }.padding(.horizontal, 16).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -188,10 +254,15 @@ struct Swatch: View {
         .dynamicTypeSize(...DynamicTypeSize.large)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityLabel(title)
-        .task(id: studio.original.map { ObjectIdentifier($0) }) {
+        .task(id: SwatchKey(source: studio.original.map { ObjectIdentifier($0) }, edit: style)) {
             guard let source = studio.source else { return }
-            if let result = try? await PreviewEngine.shared.swatch(source, edit: style), !Task.isCancelled { image = result }
+            if let result = try? await PreviewEngine.shared.swatch(source, edit: style, meter: studio.current?.meter),
+               !Task.isCancelled { image = result }
         }
+    }
+    private struct SwatchKey: Equatable {
+        let source: ObjectIdentifier?
+        let edit: Edit
     }
 }
 

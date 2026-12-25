@@ -30,6 +30,25 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
+    func testPhotoBrushAndUndo() {
+        hit("more")
+        hit("Brush")
+        let canvas = app.descendants(matching: .any)["brush-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 15))
+        let start = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.66))
+        let end = canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: 0.54))
+        start.press(forDuration: 0.2, thenDragTo: end)
+        waitUntilEnabled(app.buttons["brush-undo"])
+        hit("brush-undo")
+        hit("brush-redo")
+        waitUntilEnabled(app.buttons["brush-apply"])
+        capture("25-Brush")
+        hit("brush-apply")
+        waitUntilEnabled(app.buttons["undo"])
+        hit("undo")
+        waitUntilEnabled(app.buttons["redo"])
+    }
+
     private func tapPickerTile(_ tile: XCUIElement) {
         // The out-of-process Photos grid exposes thumbnail frames even when its
         // containing accessibility group covers the cell's default tap point.

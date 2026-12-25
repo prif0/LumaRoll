@@ -220,6 +220,69 @@ final class PhotoGradeTests: XCTestCase {
         XCTAssertNil(BlackBars.content(in: real))
     }
 
+    func testBrushPlacementEraseAndHistory() throws {
+        let box = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let base = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: box)
+        let target = CGPoint(x: 0.29, y: 0.72)
+        for turn in 0...3 {
+            let crop = Crop(aspect: .portrait, turns: turn, mirrored: turn % 2 == 1, zoom: 1.1,
+                            x: 0.25, y: -0.16, angle: 9)
+            func stroke(_ tool: PaintTool) -> PaintStroke {
+                PaintStroke(tool: tool, strength: 100, sizePercent: 24, path: [target], crop: crop, sourceSize: box.size)
+            }
+            var draft = BrushDraft([])
+            draft.append(stroke(.brighten))
+            let edit = Edit(crop: crop, strokes: draft.strokes)
+            let plan = RenderPlan(edit: edit, input: box.size)
+            let original = plan.crop(base)
+            let image = plan.render(base)
+            func key(_ input: CIImage, _ y: CGFloat) -> Double {
+                let area = CGRect(x: plan.size.width * target.x - 3, y: plan.size.height * y - 3, width: 6, height: 6)
+                return PhotoMeter.read(input.cropped(to: area)).key
+            }
+            XCTAssertGreaterThan(key(image, target.y), key(original, target.y) + 0.08)
+            XCTAssertEqual(key(image, 0.28), key(original, 0.28), accuracy: 0.01)
+            draft.append(stroke(.erase))
+            let erased = RenderPlan(edit: Edit(crop: crop, strokes: draft.strokes), input: box.size).render(base)
+            XCTAssertEqual(key(erased, target.y), key(original, target.y), accuracy: 0.01)
+            draft.undo()
+            XCTAssertEqual(draft.strokes, edit.strokes)
+            draft.redo()
+            draft.clear()
+            draft.undo()
+            XCTAssertEqual(draft.strokes.count, 2)
+            draft.append(stroke(.darken))
+            XCTAssertFalse(draft.canRedo)
+            XCTAssertEqual(try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(edit)), edit)
+            XCTAssertNil(Edit().applyingStyle(edit).strokes)
+            XCTAssertEqual(edit.applyingStyle(Edit(look: "Roma")).strokes, edit.strokes)
+        }
+    }
+
+    func testBrushOnPhotograph() throws {
+        let photo = try Images.load(self.photo("coffee"), maxSide: 600)
+        let meter = PhotoMeter.read(photo)
+        func stroke(_ tool: PaintTool, _ amount: Double = 100) -> PaintStroke {
+            PaintStroke(tool: tool, strength: amount, sizePercent: 38,
+                        path: [CGPoint(x: 0.18, y: 0.55), CGPoint(x: 0.75, y: 0.55)],
+                        crop: Crop(), sourceSize: photo.extent.size)
+        }
+        let changes: [[PaintStroke]] = [[], [stroke(.brighten)], [stroke(.darken)],
+                                        [stroke(.soften)], [stroke(.desaturate)], [stroke(.brighten, 40)]]
+        let images = try changes.map { try render(photo, meter, Edit(strokes: $0)) }
+        let area = CGRect(x: photo.extent.midX - 60, y: photo.extent.midY - 25, width: 120, height: 62)
+        let readings = images.map { PhotoMeter.read($0.cropped(to: area)) }
+        XCTAssertGreaterThan(readings[1].key, readings[5].key)
+        XCTAssertGreaterThan(readings[5].key, readings[0].key)
+        XCTAssertLessThan(readings[2].key, readings[0].key)
+        XCTAssertLessThan(readings[4].chroma, readings[0].chroma)
+        let sharp = try Images.bitmap(images[0].cropped(to: area))
+        let soft = try Images.bitmap(images[3].cropped(to: area))
+        XCTAssertNotEqual(try XCTUnwrap(sharp.dataProvider?.data) as Data, try XCTUnwrap(soft.dataProvider?.data) as Data)
+        try attach(images, names: ["Original", "Brighten", "Darken", "Soften", "Desaturate", "Brighten 40%"],
+                   columns: 3, title: "Brush-effects")
+    }
+
     func testEyedropperAndPlacedLightAcrossTransforms() throws {
         let box = CGRect(x: 0, y: 0, width: 300, height: 200)
         let base = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: box)

@@ -236,6 +236,7 @@ struct Edit: Codable, Equatable {
     var isolate: Channel?
     var splitHeight: Double?
     var feather: Double?
+    var strokes: [PaintStroke]?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }

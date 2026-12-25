@@ -469,6 +469,8 @@ final class Studio: ObservableObject {
         for i in next.projects.indices where ids.contains(next.projects[i].id) {
             let original = next.projects[i].edit
             var updated = exact ? clipboard : original.applyingStyle(clipboard)
+            // Brush paths belong to the original pixels, even when pasting a full style.
+            updated.strokes = original.strokes
             // Clip timing belongs to the destination, even for a full visual paste.
             updated.motion = original.motion
             next.projects[i].edit = updated

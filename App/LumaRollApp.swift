@@ -138,6 +138,7 @@ struct Editor: View {
     @State private var showDesign = false
     @State private var showClips = false
     @State private var review: ReviewPage?
+    @State private var painting = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -196,6 +197,9 @@ struct Editor: View {
         .sheet(isPresented: $showText) { CaptionView(design: studio.edit.design) }
         .sheet(isPresented: $showDesign) { DesignOptions() }
         .sheet(isPresented: $showClips) { TrimView() }
+        .fullScreenCover(isPresented: $painting) {
+            BrushWorkspace(existing: studio.edit.strokes ?? [])
+        }
         .sheet(item: $review) { page in
             if page == .compare { SplitReview() }
             else if page == .detail { DetailReview() }
@@ -271,6 +275,12 @@ struct Editor: View {
                 showingOriginal.toggle()
             }.accessibilityIdentifier("compare")
             Menu {
+                if !studio.hasVideo {
+                    Button("Brush", systemImage: "paintbrush.pointed") {
+                        studio.picker = nil
+                        painting = true
+                    }
+                }
                 Button("Split view", systemImage: "rectangle.split.2x1") {
                     studio.pausePlayback()
                     review = .compare

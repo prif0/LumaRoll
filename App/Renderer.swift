@@ -194,7 +194,8 @@ struct RenderPlan {
     }
 
     func render(_ source: CIImage, time: Double = 0) -> CIImage {
-        let image = develop(edit.graduatedLight(crop(lightSubject(source))), time: time)
+        let developed = develop(edit.graduatedLight(crop(lightSubject(source))), time: time)
+        let image = paint(developed, sourceSize: source.extent.size)
         let slots = PrintSlot.slots(edit.design.layout)
         var output = image
         if !slots.isEmpty {

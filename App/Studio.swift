@@ -51,6 +51,8 @@ final class Studio: ObservableObject {
     @Published var error: String?
     @Published var notice: String?
     @Published var clipboard: Edit?
+    @Published var picker: ImagePickerTool?
+    @Published var selectedChannel = Channel.red
     @Published var showRoll = false
     @Published var exportList: [Project] = []
     @Published var showExport = false
@@ -85,6 +87,8 @@ final class Studio: ObservableObject {
     var editable: Bool { !locked && current != nil && !loading && source != nil }
 
     func load() {
+        picker = nil
+        selectedChannel = .red
         stopPlayback()
         sourceTask?.cancel()
         renderTask?.cancel()
@@ -170,6 +174,7 @@ final class Studio: ObservableObject {
     }
 
     func togglePlayback() {
+        picker = nil
         if player != nil || preparing {
             pausePlayback()
             return
@@ -291,6 +296,21 @@ final class Studio: ObservableObject {
             dirty = false
             return true
         } catch { self.error = error.localizedDescription; return false }
+    }
+
+    func favorite(_ name: String) -> Bool { library.favorites?.contains(name) == true }
+
+    func toggleFavorite() {
+        let name = edit.look
+        guard Look.all.contains(where: { $0.name == name }) else { return }
+        var next = library
+        var favorites = next.favorites ?? []
+        let removing = favorites.contains(name)
+        if removing { favorites.remove(name) } else { favorites.insert(name) }
+        next.favorites = favorites
+        if commit(next) {
+            flash(removing ? "Removed from Favorites" : "Added to Favorites")
+        }
     }
 
     func pick(_ project: Project) {

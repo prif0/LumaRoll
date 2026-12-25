@@ -220,6 +220,33 @@ final class PhotoGradeTests: XCTestCase {
         XCTAssertNil(BlackBars.content(in: real))
     }
 
+    func testEyedropperAndPlacedLightAcrossTransforms() throws {
+        let box = CGRect(x: 0, y: 0, width: 300, height: 200)
+        let base = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: box)
+        let tile = CIImage(color: CIColor(red: 0.02, green: 0.4, blue: 0.93))
+            .cropped(to: CGRect(x: 6, y: 140, width: 96, height: 60))
+        let bitmap = try Images.bitmap(tile.composited(over: base))
+        XCTAssertEqual(Channel.sample(bitmap, at: CGPoint(x: 0.2, y: 0.8)), .blue)
+        XCTAssertNil(Channel.sample(bitmap, at: CGPoint(x: 0.2, y: 0.2)))
+        XCTAssertEqual(Channel.closest(0.99, 0.1, 0.13), .red)
+        let picked = CGPoint(x: 0.29, y: 0.68)
+        for turn in 0...3 {
+            for flip in [false, true] {
+                let crop = Crop(aspect: .portrait, turns: turn, mirrored: flip, zoom: 1.1, x: 0.25,
+                                y: -0.16, angle: 9, content: CGRect(x: 0.05, y: 0.12, width: 0.88, height: 0.8))
+                let position = crop.sourcePoint(for: picked, input: box.size)
+                let light = Edit(values: [.subject: 52], crop: crop, lightPoint: position)
+                let plan = RenderPlan(edit: light, input: box.size)
+                let image = plan.render(base)
+                let area = CGRect(x: plan.size.width * picked.x - 1, y: plan.size.height * picked.y - 1,
+                                  width: 2, height: 2)
+                XCTAssertGreaterThan(PhotoMeter.read(image.cropped(to: area)).key, 0.49, "\(turn), \(flip)")
+                XCTAssertNil(Edit().applyingStyle(light).lightPoint)
+                XCTAssertEqual(try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(light)), light)
+            }
+        }
+    }
+
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
         let pixels = [Double](repeating: 0.4, count: 72 * 72)
         XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)

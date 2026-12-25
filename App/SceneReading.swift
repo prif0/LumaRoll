@@ -81,13 +81,7 @@ struct SceneReading: Codable, Equatable {
             luminance[i] = l
             let high = max(r,g,b), d = high - min(r,g,b)
             guard d > 0.065, l > 0.045, l < 0.94 else { continue }
-            let sector = high == r ? (g-b)/d : (high == g ? 2+(b-r)/d : 4+(r-g)/d)
-            let h = (sector * 60 + 360).truncatingRemainder(dividingBy: 360)
-            func distance(_ c: Channel) -> Double {
-                let diff = abs(c.center - h)
-                return min(diff, 360 - diff)
-            }
-            guard let c = Channel.allCases.min(by: { distance($0) < distance($1) }) else { continue }
+            guard let c = Channel.closest(r, g, b) else { continue }
             if y > 0.62 && (c == .blue || c == .aqua) { sky += 1 }
             weight[c, default: 0] += min(1, d * 5)
         }

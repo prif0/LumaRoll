@@ -172,6 +172,9 @@ struct Editor: View {
         }
         .foregroundStyle(Palette.ink)
         .background(Palette.base.ignoresSafeArea())
+        .onChange(of: panel) { _, _ in studio.picker = nil }
+        .onChange(of: studio.picker) { _, tool in if tool != nil { showingOriginal = false } }
+        .onChange(of: showingOriginal) { _, value in if value { studio.picker = nil } }
         .onChange(of: studio.current?.id) { _, _ in
             showingOriginal = false
             panel = .looks
@@ -368,6 +371,9 @@ struct PreviewCanvas: View {
                     ProgressView()
                 } else {
                     Button("Retry loading") { studio.load() }.buttonStyle(.bordered)
+                }
+                if let tool = studio.picker, let image = studio.preview, studio.player == nil, !compare {
+                    PointPickerLayer(tool: tool, image: image, size: metrics.size)
                 }
                 if compare {
                     Text("Original").font(.caption.weight(.semibold))

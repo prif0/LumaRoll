@@ -99,7 +99,11 @@ struct LooksPanel: View {
     let short: Bool
     @State private var family = "All"
     @State private var autoOpen = false
-    private var filters: [Look] { [.neutral] + Look.all.filter { family == "All" || $0.family == family } }
+    private var filters: [Look] {
+        [.neutral] + Look.all.filter {
+            family == "All" || $0.family == family || (family == "Favorites" && studio.favorite($0.name))
+        }
+    }
     var body: some View {
         VStack(spacing: 0) {
             if autoOpen && studio.edit.autoTone != nil {
@@ -147,7 +151,11 @@ struct LooksPanel: View {
                 IconButton("Save look", "bookmark") { saving = true }.accessibilityIdentifier("save-look")
                     .padding(.trailing, 4)
             }.frame(height: 44)
-            if family == "Saved", studio.library.recipes.isEmpty {
+            if family == "Favorites" && filters.count == 1 {
+                Text("Tap the heart beside Intensity to keep a look here.")
+                    .font(.subheadline).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    .foregroundStyle(Palette.muted).frame(maxHeight: .infinity)
+            } else if family == "Saved", studio.library.recipes.isEmpty {
                 Button("Save your current look") { saving = true }
                     .font(.subheadline).frame(maxHeight: .infinity)
             } else {
@@ -182,12 +190,26 @@ struct LooksPanel: View {
                 .id(family)
             }
             if studio.edit.look != "Original" {
-                Rail(title: "Intensity", value: Binding(get: { studio.edit.amount },
-                     set: { new in studio.change { $0.amount = new } }), baseline: 100)
+                intensity
             } else {
                 Text("Select a look to adjust its intensity").font(.caption)
                     .foregroundStyle(Palette.muted).frame(height: 46)
             }
+    }
+
+    private var intensity: some View {
+        let favorite = studio.favorite(studio.edit.look)
+        return HStack(spacing: 0) {
+            Rail(title: "Intensity", value: Binding(get: { studio.edit.amount },
+                 set: { new in studio.change { $0.amount = new } }), baseline: 100)
+            if Look.all.contains(where: { $0.name == studio.edit.look }) {
+                IconButton(favorite ? "Remove from Favorites" : "Add to Favorites",
+                           favorite ? "heart.fill" : "heart", selected: favorite) {
+                    studio.toggleFavorite()
+                }.accessibilityIdentifier("favorite-look")
+                    .accessibilityAddTraits(favorite ? .isSelected : []).padding(.trailing, 6)
+            }
+        }
     }
 
     private func previewStyle(_ look: Look) -> Edit {
@@ -310,17 +332,33 @@ struct DialsPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(effects ? "Textures & light" : "Light & tone").font(.subheadline.weight(.semibold))
+                if dial == .subject && studio.edit.design.layout == .plain {
+                    TabText(studio.picker == .light ? "Cancel" : "Place light", studio.picker == .light) {
+                        studio.choose(.light)
+                    }.accessibilityIdentifier("place-light")
+                    if studio.edit.lightPoint != nil {
+                        Button("Recenter") {
+                            studio.picker = nil
+                            studio.change { $0.lightPoint = nil }
+                        }.font(.caption).frame(minHeight: 44).accessibilityIdentifier("restore-focus")
+                    }
+                } else {
+                    Text(effects ? "Textures & light" : "Light & tone").font(.subheadline.weight(.semibold))
+                }
                 Spacer()
                 Button("Reset group") {
-                    studio.change { edit in for tool in set { edit[tool] = 0 } }
+                    studio.picker = nil
+                    studio.change { edit in
+                        if !effects { edit.lightPoint = nil }
+                        for tool in set { edit[tool] = 0 }
+                    }
                 }.font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
             }.frame(height: 44).padding(.horizontal, 17)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(set) { tool in
                         ToolIcon(label: tool.title, icon: tool.icon, selected: dial == tool,
-                                 changed: studio.controls[tool] != 0) { dial = tool }
+                                 changed: studio.controls[tool] != 0) { studio.picker = nil; dial = tool }
                             .accessibilityIdentifier("dial-\(tool.rawValue)")
                     }
                 }.padding(.horizontal, 12)
@@ -335,7 +373,7 @@ struct DialsPanel: View {
 
 struct ColorPanel: View {
     @EnvironmentObject var studio: Studio
-    @State private var channel = Channel.red
+    private var channel: Channel { studio.selectedChannel }
     @State private var field = "Hue"
     private var path: WritableKeyPath<HSL, Double> {
         if field == "Hue" { return \.hue }
@@ -344,20 +382,26 @@ struct ColorPanel: View {
     }
     private var mixes: some View {
         HStack(spacing: 0) {
+            IconButton(studio.picker == .color ? "Cancel color selection" : "Pick a color from the photo",
+                       studio.picker == .color ? "xmark" : "eyedropper", selected: studio.picker == .color) {
+                studio.choose(.color)
+            }.accessibilityIdentifier("pick-color").padding(.leading, 4)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 16) {
+                HStack(spacing: 12) {
                     ForEach(ColorMix.seasons + ColorMix.accents) { mix in
                         TabText(mix.name, mix.matches(studio.controls)) {
+                            studio.picker = nil
                             studio.change { mix.apply(to: &$0) }
-                            channel = mix.focus
+                            studio.selectedChannel = mix.focus
                             field = mix.single ? "Saturation" : "Hue"
                         }
                         .accessibilityIdentifier("mix-\(mix.name)")
                         .accessibilityHint(mix.single ? "Boost just this color" : "Replace the HSL mix")
                     }
-                }.padding(.horizontal, 16)
+                }.padding(.horizontal, 6)
             }
             IconButton("Reset all colors", "arrow.counterclockwise") {
+                studio.picker = nil
                 studio.change { edit in for c in Channel.allCases { edit[c] = HSL() } }
             }.accessibilityIdentifier("reset-mix")
         }.padding(.trailing, 4).frame(height: 44)
@@ -368,7 +412,7 @@ struct ColorPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 3) {
                     ForEach(Channel.allCases) { color in
-                        Button { channel = color } label: {
+                        Button { studio.picker = nil; studio.selectedChannel = color } label: {
                             Circle().fill(Color(hue: color.center / 360, saturation: 0.76, brightness: 0.96))
                                 .frame(width: 28, height: 28)
                                 .overlay {

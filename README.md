@@ -14,6 +14,9 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
 - Browse 32 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
+- Tap the heart beside **Intensity** to pin a look in **Favorites**. Tap it again to remove it.
+- In **HSL**, tap the eyedropper and then a color in the preview to select the nearest band. If you hit gray, tap a more colorful spot.
+- To move local lighting, use **Adjust → Subject → Place light** on a clean canvas. Tap the photo and set the strength. **Recenter** returns to automatic placement. The point follows cropping and rotation.
 - Tap **Auto** in Looks. Pick **Darker**, **Balanced** or **Lighter**, then **Soft**, **Natural** or **Bold**. Try **Low light** on an underexposed image. After **Done**, fine-tune any slider under Adjust or HSL. Auto keeps manual overrides, even zero. **Off** keeps your changes and the preset. Opening Auto on an older 1.2 edit switches it to editable controls.
 - Auto uses Apple Vision on the device to find a face or likely subject. It falls back to the center when detection is unavailable. The **Subject** slider changes light just around that area. The app asks for no model downloads and sends no photos to a server.
 - The bookmark saves a reusable combination of color, adjustments and effects. Find saved looks at the end of the category strip. Auto adapts separately to each project when you paste a style. A video uses the first frame as its reference to keep the grade consistent.

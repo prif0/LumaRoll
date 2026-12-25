@@ -74,7 +74,11 @@ struct RenderPlan {
          companions: [UUID: CIImage] = [:], meter: PhotoMeter? = nil) {
         let controls = edit.resolved(using: meter)
         self.edit = controls
-        focus = meter?.scene?.box ?? SceneReading.middle
+        if let point = edit.lightPoint {
+            focus = CGRect(x: point.x - 0.115, y: point.y - 0.115, width: 0.23, height: 0.23)
+        } else {
+            focus = meter?.scene?.box ?? SceneReading.middle
+        }
         self.companions = companions
         size = edit.crop.outputSize(for: input, movie: movie)
         grade = ColorLab.cube(controls, meter: meter)

@@ -182,6 +182,33 @@ final class EditorTests: XCTestCase {
         hit("close-export")
     }
 
+    func testFavoriteAndTapTools() {
+        hit("look-Apricot")
+        hit("favorite-look")
+        XCTAssertTrue(app.buttons["favorite-look"].isSelected)
+        hit("family-Favorites")
+        XCTAssertTrue(app.buttons["look-Apricot"].isSelected)
+        XCTAssertFalse(app.buttons["look-Roma"].exists)
+        capture("16-Favorites")
+        hit("look-Original")
+        hit("tool-HSL")
+        hit("pick-color")
+        let picker = app.descendants(matching: .any)["point-picker"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.coordinate(withNormalizedOffset: CGVector(dx: 0.65, dy: 0.23)).tap()
+        XCTAssertTrue(app.buttons["channel-blue"].isSelected || app.buttons["channel-aqua"].isSelected)
+        hit("tool-Adjust")
+        hit("dial-subject")
+        hit("place-light")
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        capture("17-Placement")
+        picker.coordinate(withNormalizedOffset: CGVector(dx: 0.38, dy: 0.65)).tap()
+        XCTAssertTrue(app.buttons["restore-focus"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.sliders["slider-Subject"].value as? String, "24")
+        hit("undo")
+        XCTAssertFalse(app.buttons["restore-focus"].exists)
+    }
+
     func testPlannerBatchAndRecipe() {
         hit("save-look")
         let field = app.alerts.textFields.firstMatch

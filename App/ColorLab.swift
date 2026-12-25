@@ -22,7 +22,7 @@ struct Look: Identifiable, Equatable {
     }
 
     static let neutral = Look("Original", "All")
-    static let families = ["All", "Italia", "Film", "Sun", "Soft", "Night", "Coast", "Mono", "Saved"]
+    static let families = ["All", "Italia", "Favorites", "Film", "Sun", "Soft", "Night", "Coast", "Mono", "Saved"]
     // Retired profiles remain addressable when a project or recipe references them.
     static let profiles: [Look] = [
         // Contrast, saturation, warmth, magenta, black lift, light, shadow split.

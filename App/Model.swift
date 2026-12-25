@@ -229,6 +229,7 @@ struct Edit: Codable, Equatable {
     var design = Design()
     var motion = Motion()
     var autoTone: AutoTone?
+    var lightPoint: CGPoint?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }
@@ -283,6 +284,7 @@ struct Roll: Identifiable, Codable {
 }
 
 struct Library: Codable {
+    var favorites: Set<String>?
     var rolls = [Roll(name: "Camera roll", projects: [Project(file: "Amalfi.png", edit: Edit(look: "Riviera", amount: 80))])]
     var recipes = [Recipe]()
     var activeRoll: UUID?

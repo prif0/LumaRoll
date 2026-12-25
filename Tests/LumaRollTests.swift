@@ -315,6 +315,18 @@ final class LumaRollTests: XCTestCase {
     }
 
     @MainActor
+    func testFavoritesPersistWithoutChangingTheEdit() throws {
+        let app = Studio(store: store)
+        let before = app.edit
+        app.toggleFavorite()
+        XCTAssertTrue(Studio(store: store).favorite("Riviera"))
+        XCTAssertEqual(app.edit, before)
+        app.toggleFavorite()
+        XCTAssertFalse(Studio(store: store).favorite("Riviera"))
+        XCTAssertEqual(app.edit, before)
+    }
+
+    @MainActor
     func testBatchPasteAndRollbackState() throws {
         var library = Library()
         var second = Project(file: "Amalfi.png")

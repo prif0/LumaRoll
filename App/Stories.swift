@@ -182,7 +182,7 @@ struct Story: Identifiable, Equatable {
         result.mat = setting.mat
         result.face = setting.type
         result.ink = .white
-        result.size = 5.5
+        result.size = 6.3
         result.shadow = true
         switch layout {
         case .instant, .gallery:

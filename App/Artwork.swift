@@ -169,10 +169,14 @@ enum Artwork {
                                                          .paragraphStyle: paragraph]
             if shadow {
                 let drop = NSShadow()
+                let edge = color == .black || color == Ink.charcoal.color || color == Ink.blue.color ||
+                    color == Ink.olive.color ? UIColor.white : UIColor.black
                 drop.shadowOffset = CGSize(width: 0, height: 2 * u)
                 drop.shadowBlurRadius = 5 * u
-                drop.shadowColor = UIColor.black.withAlphaComponent(0.84)
+                drop.shadowColor = edge.withAlphaComponent(0.84)
                 attrs[.shadow] = drop
+                attrs[.strokeWidth] = -2.0
+                attrs[.strokeColor] = edge.withAlphaComponent(0.56)
             }
             let width = w * limit
             let string = text as NSString

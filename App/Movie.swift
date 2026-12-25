@@ -125,18 +125,18 @@ struct Movie {
             composition.scaleTimeRange(CMTimeRange(start: .zero, duration: range.duration), toDuration: duration)
         }
         let oriented = CGRect(origin: .zero, size: size).applying(transform).standardized.size
-        let plan = RenderPlan(edit: project.edit, input: oriented, date: project.created, movie: true,
+        // Apply the preview limit before allocating overlays and filters. Final export
+        // still draws at the original crop dimensions, up to the 4K video cap.
+        let crop = project.edit.crop.outputSize(for: oriented)
+        let s = preview ? min(1, 1440 / max(crop.width, crop.height)) : 1
+        let working = CGSize(width: oriented.width * s, height: oriented.height * s)
+        let plan = RenderPlan(edit: project.edit, input: working, date: project.created, movie: true,
                               companions: companions)
         let renderSpec = AVMutableVideoComposition()
         renderSpec.customVideoCompositorClass = MovieCompositor.self
         renderSpec.instructions = [MovieInstruction(track: video.trackID, duration: duration,
                                                      transform: transform, plan: plan)]
         renderSpec.renderSize = plan.size
-        if preview {
-            let s = min(1, 1440 / max(plan.size.width, plan.size.height))
-            renderSpec.renderSize = CGSize(width: max(2, floor(plan.size.width * s / 2) * 2),
-                                           height: max(2, floor(plan.size.height * s / 2) * 2))
-        }
         let nativeRate = rate.isFinite && rate > 0 ? min(60, max(1, Int(rate.rounded()))) : 30
         let fps = motion.fps == 0 ? nativeRate : motion.fps
         renderSpec.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps))

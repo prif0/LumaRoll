@@ -166,9 +166,7 @@ final class Studio: ObservableObject {
 
     func togglePlayback() {
         if player != nil || preparing {
-            let point = playhead
-            stopPlayback()
-            seek(point)
+            pausePlayback()
             return
         }
         guard let item = current, item.isVideo else { return }
@@ -203,7 +201,14 @@ final class Studio: ObservableObject {
         }
     }
 
-    func stopPlayback() {
+    func pausePlayback() {
+        let wasPlaying = player != nil
+        let position = playhead
+        stopPlayback()
+        if wasPlaying { seek(position) }
+    }
+
+    private func stopPlayback() {
         playTask?.cancel()
         preparing = false
         if let observer { player?.removeTimeObserver(observer) }
@@ -240,12 +245,14 @@ final class Studio: ObservableObject {
     }
     private func apply(_ next: Edit) {
         guard let id = current?.id, let index = library.projects.firstIndex(where: { $0.id == id }) else { return }
+        let wasPlaying = player != nil
         stopPlayback()
         let oldMotion = edit.motion
         library.projects[index].edit = next
         dirty = true
         if hasVideo && oldMotion.start != next.motion.start { seek(next.motion.start * duration) }
         else if hasVideo && oldMotion.end != next.motion.end { seek(max(0, next.motion.end * duration - 0.08)) }
+        else if wasPlaying { seek(playhead) }
         else { render() }
         saveTask?.cancel()
         saveTask = Task {
@@ -390,7 +397,7 @@ final class Studio: ObservableObject {
 
     func beginImport(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty, importMessage == nil, !locked else { return }
-        stopPlayback()
+        pausePlayback()
         importMessage = "Preparing import"
         importTask = Task {
             var files = [Project]()
@@ -434,7 +441,7 @@ final class Studio: ObservableObject {
 
     func export(_ projects: [Project]) {
         guard !projects.isEmpty else { return }
-        stopPlayback()
+        pausePlayback()
         save()
         exportList = projects
         showExport = true

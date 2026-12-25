@@ -28,7 +28,7 @@ struct LumaRollApp: App {
                 .onAppear { studio.load() }
                 .onChange(of: scenePhase) { _, phase in
                     if phase != .active {
-                        studio.stopPlayback()
+                        studio.pausePlayback()
                         studio.save()
                     }
                 }
@@ -211,7 +211,7 @@ struct Editor: View {
                 .accessibilityAddTraits(.isHeader)
             HStack(spacing: 0) {
                 IconButton("Project library", "square.grid.2x2") {
-                    studio.stopPlayback()
+                    studio.pausePlayback()
                     studio.showRoll = true
                 }.accessibilityIdentifier("library").keyboardShortcut("l")
                 ImportButton()
@@ -248,6 +248,7 @@ struct Editor: View {
             if studio.hasVideo {
                 Text("\(clock(studio.playhead)) / \(clock(studio.duration))")
                     .font(.system(.caption, design: .monospaced)).foregroundStyle(Palette.muted)
+                    .accessibilityIdentifier("playback-time")
             } else {
                 Text(studio.current?.sample == true ? "AMALFI   /   SAMPLE" : "PHOTO   /   \(studio.current?.name ?? "")")
                     .font(.system(.caption2, design: .monospaced, weight: .medium))
@@ -255,7 +256,7 @@ struct Editor: View {
             }
             Spacer(minLength: 2)
             IconButton(showingOriginal ? "Show edited" : "Show original", "rectangle.split.2x1", selected: showingOriginal) {
-                studio.stopPlayback()
+                studio.pausePlayback()
                 showingOriginal.toggle()
             }.accessibilityIdentifier("compare")
             Menu {
@@ -359,7 +360,7 @@ struct PreviewCanvas: View {
                         .accessibilityLabel(compare ? "Original preview" : "Edited preview")
                         .accessibilityIdentifier("canvas")
                         .accessibilityElement(children: .ignore)
-                        .contentShape(Rectangle())
+                        .contentShape(CanvasHitArea(hasPlayer: studio.hasVideo), eoFill: true)
                         .gesture(compareGesture, including: panel != .crop ? .all : .none)
                         .gesture(moveGesture(metrics.size), including: panel == .crop ? .all : .none)
                         .simultaneousGesture(zoomGesture, including: panel == .crop ? .all : .none)
@@ -374,28 +375,33 @@ struct PreviewCanvas: View {
                         .padding(12).frame(maxHeight: .infinity, alignment: .top).allowsHitTesting(false)
                         .accessibilityIdentifier("original-badge")
                 }
-                if studio.hasVideo && !compare {
+                if studio.hasVideo && !showingOriginal {
                     VStack {
                         Spacer()
                         HStack {
                             Button { studio.togglePlayback() } label: {
-                                Group {
+                                ZStack {
+                                    Circle().fill(Color.clear)
                                     if studio.preparing { ProgressView() }
                                     else {
                                         Image(systemName: studio.player == nil ? "play.fill" : "pause.fill")
                                             .font(.system(size: 17, weight: .semibold))
                                     }
-                                }.frame(width: 46, height: 46).foregroundStyle(.white)
+                                }
+                                .frame(width: 46, height: 46)
+                                .foregroundStyle(.white)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .modifier(PlaybackMaterial(opaque: opaque))
-                            .accessibilityLabel(studio.player == nil ? "Play clip" : "Pause clip")
+                            .accessibilityLabel(studio.preparing ? "Cancel playback" :
+                                (studio.player == nil ? "Play clip" : "Pause clip"))
                             .accessibilityIdentifier("play")
                             .disabled(!studio.editable)
                             .keyboardShortcut(.space, modifiers: [])
                             Spacer()
                         }.padding(12)
-                    }
+                    }.zIndex(2)
                 }
             }.frame(width: metrics.size.width, height: metrics.size.height).clipped()
         }
@@ -421,6 +427,19 @@ struct PreviewCanvas: View {
             guard let anchor else { return }
             studio.change { $0.crop.zoom = min(5, max(1, anchor.zoom * value)) }
         }.onEnded { _ in anchor = nil; studio.finishChange() }
+    }
+}
+
+// The transport owns its entire 46-point button plus the outer padding.
+// An even-odd hit shape keeps both comparison and cropping away from it.
+private struct CanvasHitArea: Shape {
+    let hasPlayer: Bool
+    func path(in rect: CGRect) -> Path {
+        var area = Path(rect)
+        if hasPlayer {
+            area.addRect(CGRect(x: rect.minX, y: rect.maxY - 70, width: 70, height: 70))
+        }
+        return area
     }
 }
 

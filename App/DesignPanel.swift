@@ -119,6 +119,7 @@ struct Inks: View {
 struct CaptionView: View {
     @EnvironmentObject var studio: Studio
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
     @State var design: Design
     @State private var image: CGImage?
     @FocusState private var typing: Bool
@@ -188,10 +189,13 @@ struct CaptionView: View {
     }
 
     private func control(_ name: String, _ binding: Binding<Double>, _ range: ClosedRange<Double>, _ step: Double) -> some View {
-        HStack {
-            Text(name).font(.subheadline).frame(width: 92, alignment: .leading)
-            Slider(value: binding, in: range, step: step) { Text(name) }
-        }.padding(.horizontal, 20).frame(minHeight: 44)
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) :
+            AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            Text(name).font(.subheadline)
+                .frame(width: textSize.isAccessibilitySize ? nil : 98, alignment: .leading)
+            Slider(value: binding, in: range, step: step) { Text(name) }.frame(minHeight: 44)
+        }.padding(.horizontal, 20)
     }
 }
 
@@ -257,9 +261,10 @@ struct MotionPanel: View {
                 Menu {
                     ForEach([0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0], id: \.self) { speed in
                         Button("\(String(format: "%g", speed))×") { studio.change { $0.motion.speed = speed } }
+                            .accessibilityIdentifier("speed-\(String(format: "%g", speed))")
                     }
                 } label: { menuIcon("speedometer", "\(String(format: "%g", studio.edit.motion.speed))×") }
-                    .accessibilityLabel("Playback speed")
+                    .accessibilityLabel("Playback speed").accessibilityIdentifier("speed")
                 Menu {
                     Button("Original") { studio.change { $0.motion.fps = 0 } }
                     ForEach([4, 8, 12, 16, 24, 30], id: \.self) { fps in

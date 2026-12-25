@@ -40,7 +40,8 @@ enum BlackBars {
             }
             return (scan(false),scan(true))
         }
-        let (bottom, top) = margins(horizontal: true)
+        // The rendered bitmap is top-down. Core Image crop rectangles start at the bottom.
+        let (top, bottom) = margins(horizontal: true)
         let (left, right) = margins(horizontal: false)
         guard bottom+top+left+right > 0 else { return nil }
         let area = CGRect(x: left, y: bottom, width: width-left-right, height: height-bottom-top)

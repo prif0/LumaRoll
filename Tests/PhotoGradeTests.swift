@@ -74,7 +74,10 @@ final class PhotoGradeTests: XCTestCase {
             let src = try Images.load(photo(name), maxSide: 500)
             let meter = PhotoMeter.analyze(src)
             let scene = try XCTUnwrap(meter.scene)
-            print("Scene \(name) \(scene.focus.rawValue) \(scene.box)")
+            let info = XCTAttachment(string: "\(name) \(scene.focus.rawValue) \(scene.box)")
+            info.name = "Focus-\(name)"
+            info.lifetime = .keepAlways
+            add(info)
             var photos = [CIImage](), labels = [String]()
             var prior = [String: Double]()
             for light in AutoTone.Light.allCases {
@@ -215,5 +218,22 @@ final class PhotoGradeTests: XCTestCase {
         XCTAssertNil(BlackBars.content(in: padded(rect, CIColor(red: 0.06, green: 0.05, blue: 0.07))))
         XCTAssertNil(BlackBars.content(in: CIImage(color: .black).cropped(to: full)))
         XCTAssertNil(BlackBars.content(in: real))
+    }
+
+    func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
+        let all = CGRect(x: 0, y: 0, width: 180, height: 180)
+        let top = CGRect(x: 0, y: 90, width: 180, height: 90)
+        let base = CIImage(color: CIColor(red: 0.44, green: 0.44, blue: 0.44)).cropped(to: all)
+        let blue = CIImage(color: CIColor(red: 0.21, green: 0.42, blue: 0.82)).cropped(to: top)
+        let sky = blue.composited(over: base)
+        XCTAssertGreaterThan(PhotoMeter.analyze(sky).scene?.sky ?? 0, 0.3)
+        XCTAssertLessThan(PhotoMeter.analyze(sky.oriented(.down)).scene?.sky ?? 1, 0.03)
+        var meter = PhotoMeter.read(base)
+        meter.scene = SceneReading(focus: .face, box: CGRect(x: 0.42, y: 0.67, width: 0.16, height: 0.16),
+                                   subject: 0.2, sky: 0, shadows: 0.12, colors: [:])
+        let lit = try render(base, meter, Edit(autoTone: AutoTone()))
+        let upper = lit.cropped(to: CGRect(x: 88, y: 133, width: 4, height: 4))
+        let lower = lit.cropped(to: CGRect(x: 88, y: 43, width: 4, height: 4))
+        XCTAssertGreaterThan(PhotoMeter.read(upper).key, PhotoMeter.read(lower).key + 0.02)
     }
 }

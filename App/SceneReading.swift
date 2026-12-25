@@ -44,7 +44,8 @@ struct SceneReading: Codable, Equatable {
             let j = i * 4
             guard bytes[j+3] > 240 else { continue }
             let x = (Double(i % side) + 0.5) / Double(side)
-            let y = (Double(i / side) + 0.5) / Double(side)
+            // Convert the bitmap's top row to Vision's upper edge (y = 1).
+            let y = 1 - (Double(i / side) + 0.5) / Double(side)
             let r = Double(bytes[j]) / 255, g = Double(bytes[j+1]) / 255, b = Double(bytes[j+2]) / 255
             let l = 0.213 * r + 0.715 * g + 0.072 * b
             total += 1
@@ -105,9 +106,13 @@ extension Edit {
         adjust(.shadows, min(48, dark * 24 + rescue * 24) + light * 11 - punch * 11)
         adjust(.highlights, -white * 70 - max(0, ev) * (0.12 + white) + punch * 7)
         adjust(.blacks, -dark * 5 - punch * 4 - rescue * 5)
-        adjust(.contrast, min(4, max(-4, (0.68 - meter.range) * 12)) + punch * 6)
-        adjust(.vibrance, min(16, max(-8, (0.24 - meter.chroma) * 65)) + punch * 12)
-        adjust(.saturation, punch * 6 - rescue * 3)
+        // Contrast acts in linear light. A small pivot correction keeps dark
+        // textures visible in Bold and prevents gray blacks in Soft.
+        let contrast = min(2, max(-2, (0.68 - meter.range) * 6)) + punch * 3
+        adjust(.contrast, contrast)
+        adjust(.brightness, contrast.rounded() * 0.68)
+        adjust(.vibrance, min(16, max(-8, (0.24 - meter.chroma) * 65)) + punch * 9)
+        adjust(.saturation, punch * 4 - rescue * 3)
         if let scene {
             let fill = (meter.key - scene.subject) * 62 + (0.44 - scene.subject) * 24
             let confidence = scene.focus == .center ? 0.45 : 1.0

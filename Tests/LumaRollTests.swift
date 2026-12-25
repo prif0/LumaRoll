@@ -59,7 +59,7 @@ final class LumaRollTests: XCTestCase {
     func testAllDialsChangePixelsAndClamp() throws {
         let src = try input(210)
         let neutral = try signature(RenderPlan(edit: Edit(), input: src.extent.size).render(src))
-        XCTAssertEqual(Dial.adjustments.count, 17)
+        XCTAssertEqual(Dial.adjustments.count, 19)
         XCTAssertEqual(Dial.effects.count, 10)
         for tool in Dial.allCases {
             try autoreleasepool {

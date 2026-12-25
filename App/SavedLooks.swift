@@ -12,6 +12,8 @@ struct LookCode: Codable {
     let auto: AutoTone?
     let mix: Double?
     let isolate: Channel?
+    let splitHeight: Double?
+    let feather: Double?
 
     init(_ recipe: Recipe) {
         let style = recipe.style
@@ -23,6 +25,8 @@ struct LookCode: Codable {
         auto = style.autoTone
         mix = style.colorMix
         isolate = style.isolate
+        splitHeight = style.splitHeight
+        feather = style.feather
     }
 
     func encode() -> String? {
@@ -42,6 +46,7 @@ struct LookCode: Codable {
               Look.named(code.look).name == code.look,
               (0...100).contains(code.amount), (0...100).contains(code.mix ?? 100),
               (0...100).contains(code.auto?.amount ?? 100),
+              (10...90).contains(code.splitHeight ?? 50), (0...100).contains(code.feather ?? 50),
               code.values.allSatisfy({ $0.key.range.contains($0.value) }),
               code.channels.values.allSatisfy({ hsl in
                   [hsl.hue, hsl.saturation, hsl.lightness].allSatisfy { (-100...100).contains($0) }
@@ -49,6 +54,8 @@ struct LookCode: Codable {
         var style = Edit(look: code.look, amount: code.amount, values: code.values,
                          channels: code.channels, autoTone: code.auto)
         style.isolate = code.isolate
+        style.splitHeight = code.splitHeight
+        style.feather = code.feather
         style.colorMix = code.mix
         return Recipe(name: title, style: style)
     }

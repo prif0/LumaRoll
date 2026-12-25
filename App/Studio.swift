@@ -53,6 +53,7 @@ final class Studio: ObservableObject {
     @Published var clipboard: Edit?
     @Published var picker: ImagePickerTool?
     @Published var selectedChannel = Channel.red
+    @Published var showGraduation = false
     @Published var showRoll = false
     @Published var exportList: [Project] = []
     @Published var showExport = false

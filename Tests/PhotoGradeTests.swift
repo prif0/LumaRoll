@@ -378,6 +378,64 @@ final class PhotoGradeTests: XCTestCase {
         try attach(examples, names: labels, columns: 3, title: "Match-examples")
     }
 
+    func testGraduatedLightZonesAndLegacySettings() throws {
+        let full = CGRect(x: 0, y: 0, width: 160, height: 240)
+        let sky = CIImage(color: CIColor(red: 0.55, green: 0.76, blue: 0.95))
+            .cropped(to: CGRect(x: 0, y: 160, width: 160, height: 80))
+        let base = CIImage(color: CIColor(red: 0.26, green: 0.23, blue: 0.20)).cropped(to: full)
+        let src = sky.composited(over: base)
+        let reading = Daylight.read(src)
+        XCTAssertEqual(reading.position, 33, accuracy: 2)
+        XCTAssertGreaterThan(reading.gap, 0.35)
+        var meter = PhotoMeter.read(src)
+        meter.scene = SceneReading(focus: .center, box: SceneReading.middle, subject: 0.3,
+                                    sky: 0.24, shadows: 0.2, colors: [.blue: 0.3], daylight: reading)
+        var edit = Edit(autoTone: AutoTone())
+        let automatic = edit.resolved(using: meter)
+        XCTAssertLessThan(automatic[.sky], 0)
+        XCTAssertGreaterThan(automatic[.foreground], 0)
+        XCTAssertEqual(automatic.splitHeight, reading.position)
+        edit[.sky] = 0
+        XCTAssertEqual(edit.resolved(using: meter)[.sky], 0)
+        let old = try JSONDecoder().decode(AutoTone.self, from: Data(#"{"light":"Balanced","character":"Natural","manual":{"dials":[],"colors":[]}}"#.utf8))
+        XCTAssertNil(old.landscape)
+        XCTAssertEqual(Edit(autoTone: old).resolved(using: meter)[.foreground], 0)
+
+        var adjusted = Edit(values: [.sky: -40], splitHeight: 33, feather: 12)
+        let upper = try render(src, meter, adjusted)
+        let upperReading = Daylight.read(upper)
+        XCTAssertLessThan(upperReading.upper, reading.upper - 0.06)
+        XCTAssertEqual(upperReading.lower, reading.lower, accuracy: 0.012)
+        adjusted[.foreground] = 50
+        let both = Daylight.read(try render(src, meter, adjusted))
+        XCTAssertGreaterThan(both.lower, upperReading.lower + 0.04)
+        let recipe = Recipe(name: "Coast", style: adjusted)
+        let code = try XCTUnwrap(LookCode(recipe).encode())
+        XCTAssertEqual(LookCode.decode(code)?.style, adjusted)
+        XCTAssertEqual(Edit().applyingStyle(adjusted), adjusted)
+        adjusted.feather = 180
+        let invalid = try XCTUnwrap(LookCode(Recipe(name: "Coast", style: adjusted)).encode())
+        XCTAssertNil(LookCode.decode(invalid))
+    }
+
+    func testGraduatedLightPhotographs() throws {
+        let beach = try XCTUnwrap(Bundle.main.url(forResource: "Amalfi", withExtension: "png"))
+        var images = [CIImage](), labels = [String]()
+        for source in [beach, try photo("rocket")] {
+            let input = try Images.load(source, maxSide: 460)
+            let meter = PhotoMeter.read(input)
+            let split = source == beach ? 28.0 : 58.0
+            let sky = Edit(values: [.sky: -45], splitHeight: split, feather: 52)
+            var both = sky
+            both[.foreground] = 42
+            images.append(input)
+            images.append(try render(input, meter, sky))
+            images.append(try render(input, meter, both))
+            labels.append(contentsOf: ["Original", "Sky –45", "Foreground +42"])
+        }
+        try attach(images, names: labels, columns: 3, title: "Daylight-zones")
+    }
+
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
         let pixels = [Double](repeating: 0.4, count: 72 * 72)
         XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)

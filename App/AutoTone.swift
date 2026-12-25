@@ -12,6 +12,8 @@ struct AutoTone: Codable, Equatable {
     var character: Character = .natural
     var lowLight: Bool?
     var amount: Double?
+    // Older saved edits decode this flag as nil and keep their original rendering.
+    var landscape: Bool? = true
     struct Manual: Codable, Equatable {
         var dials = Set<Dial>()
         var colors = Set<Channel>()

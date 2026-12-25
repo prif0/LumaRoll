@@ -20,7 +20,7 @@ enum Panel: String, CaseIterable, Identifiable {
 }
 
 enum Dial: String, Codable, CaseIterable, Identifiable {
-    case exposure, subject, brightness, contrast, highlights, shadows, whites, blacks, warmth, tint
+    case exposure, subject, sky, foreground, brightness, contrast, highlights, shadows, whites, blacks, warmth, tint
     case saturation, vibrance, fade, clarity, sharpen, vignette, blur
     case grain, dust, scratches, halation, leak, paper, blinds, prism, pixelate, scanlines
     var id: String { rawValue }
@@ -29,6 +29,8 @@ enum Dial: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .exposure: return "plusminus.circle"
         case .subject: return "person.crop.rectangle"
+        case .sky: return "cloud.sun"
+        case .foreground: return "mountain.2"
         case .brightness: return "sun.max"
         case .contrast: return "circle.lefthalf.filled"
         case .highlights: return "sun.max.fill"
@@ -58,14 +60,14 @@ enum Dial: String, Codable, CaseIterable, Identifiable {
     }
     var positive: Bool {
         switch self {
-        case .exposure, .subject, .brightness, .contrast, .highlights, .shadows, .whites, .blacks,
+        case .exposure, .subject, .sky, .foreground, .brightness, .contrast, .highlights, .shadows, .whites, .blacks,
              .warmth, .tint, .saturation, .vibrance: return false
         default: return true
         }
     }
     var range: ClosedRange<Double> { positive ? 0...100 : -100...100 }
-    static let adjustments = Array(allCases.prefix(17))
-    static let effects = Array(allCases.dropFirst(17))
+    static let adjustments = Array(allCases.prefix { $0 != .grain })
+    static let effects = Array(allCases.dropFirst(adjustments.count))
 }
 
 enum Channel: String, CaseIterable, Codable, Identifiable {
@@ -232,6 +234,8 @@ struct Edit: Codable, Equatable {
     var lightPoint: CGPoint?
     var colorMix: Double?
     var isolate: Channel?
+    var splitHeight: Double?
+    var feather: Double?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }
@@ -257,6 +261,8 @@ struct Edit: Codable, Equatable {
         copy.autoTone = source.autoTone
         copy.colorMix = source.colorMix
         copy.isolate = source.isolate
+        copy.splitHeight = source.splitHeight
+        copy.feather = source.feather
         return copy
     }
 }

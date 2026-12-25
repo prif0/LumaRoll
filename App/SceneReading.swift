@@ -39,6 +39,7 @@ struct SceneReading: Codable, Equatable {
     let box: CGRect
     let subject, sky, shadows: Double
     let colors: [Channel: Double]
+    var daylight: Daylight?
     static let middle = CGRect(x: 0.26, y: 0.24, width: 0.48, height: 0.52)
 
     // Vision uses normalized coordinates with a lower-left origin, like Core Image.
@@ -125,7 +126,8 @@ struct SceneReading: Codable, Equatable {
         }
         return SceneReading(focus: focus, box: box, subject: count == 0 ? 0.46 : subject/count,
                             sky: sky/max(1,total), shadows: low/max(1,total),
-                            colors: weight.mapValues { $0/max(1,total) })
+                            colors: weight.mapValues { $0/max(1,total) },
+                            daylight: Daylight.measure(luminance, side: side))
     }
 }
 
@@ -176,6 +178,12 @@ extension Edit {
         adjust(.vibrance, min(16, max(-8, (0.24 - meter.chroma) * 65)) + punch * 9)
         adjust(.saturation, punch * 4 - rescue * 3)
         if let scene {
+            if auto.landscape == true, crop == Crop(), scene.focus != .face, scene.sky >= 0.055,
+               let daylight = scene.daylight, daylight.gap > 0.14, daylight.upper > 0.52 {
+                adjust(.sky, daylight.sky * 0.65)
+                adjust(.foreground, daylight.foreground * 0.65)
+                if result.splitHeight == nil { result.splitHeight = daylight.position }
+            }
             let fill = (meter.key - scene.subject) * 62 + (0.44 - scene.subject) * 24
             let confidence = scene.focus == .center ? 0.45 : 1.0
             adjust(.subject, min(36, max(-16, fill + rescue * 10)) * confidence)

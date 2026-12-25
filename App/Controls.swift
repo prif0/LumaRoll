@@ -360,14 +360,51 @@ struct DialsPanel: View {
     let effects: Bool
     let short: Bool
     @State private var dial: Dial
+    @State private var regionField = "Light"
+    private var regional: Bool { dial == .sky || dial == .foreground }
     init(effects: Bool, short: Bool) {
         self.effects = effects
         self.short = short
         _dial = State(initialValue: effects ? .grain : .exposure)
     }
     private var set: [Dial] { effects ? Dial.effects : Dial.adjustments }
+    private var regionActions: some View {
+        HStack(spacing: 12) {
+            ForEach(["Light", "Split", "Feather"], id: \.self) { label in
+                TabText(label, regionField == label) { regionField = label }
+                    .accessibilityIdentifier("region-\(label)")
+            }
+            Spacer(minLength: 0)
+            Button("Balance") {
+                regionField = "Light"
+                Task { await studio.balanceRegions() }
+            }.frame(minHeight: 44).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.gold).accessibilityIdentifier("region-balance")
+                .accessibilityHint("Balance light across the upper and lower parts of the frame")
+        }
+    }
+
+    @ViewBuilder private var adjustmentRail: some View {
+        if regional && regionField == "Split" {
+            Rail(title: "Split", value: Binding(get: { studio.controls.splitHeight ?? 50 }, set: { height in
+                studio.change { $0.splitHeight = height }
+            }), range: 10...90, baseline: 50)
+        } else if regional && regionField == "Feather" {
+            Rail(title: "Feather", value: Binding(get: { studio.controls.feather ?? 50 }, set: { softness in
+                studio.change { $0.feather = softness }
+            }), baseline: 50)
+        } else {
+            Rail(title: dial.title, value: Binding(get: { studio.controls[dial] },
+                set: { new in studio.change { $0[dial] = new } }), range: dial.range)
+                .id(dial)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            if regional {
+                regionActions.padding(.horizontal, 17).frame(height: 44)
+            } else {
             HStack {
                 if dial == .subject && studio.edit.design.layout == .plain {
                     TabText(studio.picker == .light ? "Cancel" : "Place light", studio.picker == .light) {
@@ -388,25 +425,52 @@ struct DialsPanel: View {
                 Button("Reset group") {
                     studio.picker = nil
                     studio.change { edit in
-                        if !effects { edit.lightPoint = nil }
+                        if !effects {
+                            edit.lightPoint = nil
+                            edit.splitHeight = nil
+                            edit.feather = nil
+                        }
                         for tool in set { edit[tool] = 0 }
                     }
                 }.font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
             }.frame(height: 44).padding(.horizontal, 17)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(set) { tool in
                         ToolIcon(label: tool.title, icon: tool.icon, selected: dial == tool,
-                                 changed: studio.controls[tool] != 0) { studio.picker = nil; dial = tool }
+                                 changed: studio.controls[tool] != 0) {
+                            studio.picker = nil
+                            regionField = "Light"
+                            dial = tool
+                        }
                             .accessibilityIdentifier("dial-\(tool.rawValue)")
                     }
                 }.padding(.horizontal, 12)
             }
-            Rail(title: dial.title, value: Binding(get: { studio.controls[dial] },
-                set: { new in studio.change { $0[dial] = new } }), range: dial.range)
-                .id(dial)
+            adjustmentRail
         }
+        .onChange(of: regionField) { _, field in studio.showGraduation = regional && field != "Light" }
+        .onDisappear { studio.showGraduation = false }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+}
+
+struct GraduationGuide: View {
+    let edit: Edit
+    var body: some View {
+        Canvas { context, size in
+            let y = size.height * (edit.splitHeight ?? 50) / 100
+            let radius = size.height * (0.015 + (edit.feather ?? 50) * 0.0045)
+            for position in [y - radius, y, y + radius] where position > 0 && position < size.height {
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: position))
+                path.addLine(to: CGPoint(x: size.width, y: position))
+                let dashes: [CGFloat] = position == y ? [] : [6,5]
+                context.stroke(path, with: .color(.black.opacity(0.55)), style: StrokeStyle(lineWidth: 3, dash: dashes))
+                context.stroke(path, with: .color(position == y ? Palette.gold : .white), style: StrokeStyle(lineWidth: 1, dash: dashes))
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

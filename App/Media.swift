@@ -102,8 +102,12 @@ struct MediaStore {
     }
 
     func meter(for project: Project) async throws -> PhotoMeter {
-        if let saved = project.meter, saved.scene != nil { return saved }
+        if let saved = project.meter, saved.scene?.daylight != nil { return saved }
         let reference = try await still(project, side: 320, second: 0)
+        if var saved = project.meter, saved.scene != nil {
+            saved.scene?.daylight = Daylight.read(reference)
+            return saved
+        }
         return PhotoMeter.analyze(reference)
     }
 

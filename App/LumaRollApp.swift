@@ -388,6 +388,11 @@ struct PreviewCanvas: View {
                 } else if let image = compare ? studio.original : studio.preview {
                     Image(decorative: image, scale: 1)
                         .resizable().scaledToFit()
+                        .overlay {
+                            if studio.showGraduation && !compare {
+                                GraduationGuide(edit: studio.controls)
+                            }
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .accessibilityLabel(compare ? "Original preview" : "Edited preview")
                         .accessibilityIdentifier("canvas")

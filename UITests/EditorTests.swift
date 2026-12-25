@@ -278,6 +278,27 @@ final class EditorTests: XCTestCase {
         waitUntilEnabled(app.buttons["redo"])
     }
 
+    func testGraduatedExposureControls() {
+        hit("tool-Adjust")
+        hit("dial-sky")
+        let sky = app.sliders["slider-Sky"]
+        XCTAssertTrue(sky.waitForExistence(timeout: 5))
+        sky.adjust(toNormalizedSliderPosition: 0.28)
+        hit("region-Split")
+        app.sliders["slider-Split"].adjust(toNormalizedSliderPosition: 0.32)
+        hit("region-Feather")
+        app.sliders["slider-Feather"].adjust(toNormalizedSliderPosition: 0.42)
+        capture("24-Graduated")
+        hit("dial-foreground")
+        let foreground = app.sliders["slider-Foreground"]
+        XCTAssertTrue(foreground.waitForExistence(timeout: 5))
+        foreground.adjust(toNormalizedSliderPosition: 0.70)
+        hit("undo")
+        waitUntilEnabled(app.buttons["redo"])
+        hit("region-balance")
+        XCTAssertTrue(foreground.exists)
+    }
+
     func testPlannerBatchAndRecipe() {
         hit("save-look")
         let field = app.alerts.textFields.firstMatch

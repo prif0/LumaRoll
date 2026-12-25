@@ -160,7 +160,7 @@ struct Editor: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .frame(height: short ? 172 : (type.isAccessibilitySize ? 226 : 195))
+                    .frame(height: short ? 182 : (type.isAccessibilitySize ? 226 : 195))
                     .background(Palette.surface)
                     .disabled(!studio.editable)
                     Divider().overlay(Color.white.opacity(0.10))
@@ -223,10 +223,10 @@ struct Editor: View {
                         Text("Export").font(.subheadline.weight(.semibold)).lineLimit(1)
                         Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                     }
-                    .padding(.horizontal, 13).frame(height: 36)
+                    .padding(.horizontal, 13).frame(height: 44)
                     .foregroundStyle(Palette.base)
                     .background(Palette.gold, in: Capsule())
-                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).accessibilityIdentifier("export").keyboardShortcut("e")
                 .disabled(!studio.editable)
@@ -282,7 +282,7 @@ struct Editor: View {
     private var panelStrip: some View {
         let choices = Panel.allCases.filter { $0 != .motion || studio.hasVideo }
         return GeometryReader { g in
-            let slot = max(54, (g.size.width - 10) / CGFloat(choices.count))
+            let slot = max(48, (g.size.width - 10) / CGFloat(choices.count))
             ScrollViewReader { scroller in
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {

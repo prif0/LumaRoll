@@ -4,12 +4,21 @@ import AVFoundation
 
 actor PreviewEngine {
     static let shared = PreviewEngine()
-    func preview(_ source: CIImage, project: Project, store: MediaStore, projects: [Project], time: Double) throws -> CGImage {
+    func preview(_ source: CIImage, project: Project, store: MediaStore, projects: [Project], time: Double,
+                 interactive: Bool = false) throws -> CGImage {
         try Task.checkCancellation()
-        let extras = try store.companions(for: project, in: projects, side: 1280)
-        let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created, companions: extras)
+        let extras = try store.companions(for: project, in: projects, side: interactive ? 720 : 1280)
+        let longest = max(source.extent.width, source.extent.height)
+        let input: CIImage
+        if interactive && longest > 768 {
+            let s = 768 / longest
+            input = source.sized(CGSize(width: round(source.extent.width * s), height: round(source.extent.height * s)))
+        } else {
+            input = source
+        }
+        let plan = RenderPlan(edit: project.edit, input: input.extent.size, date: project.created, companions: extras)
         try Task.checkCancellation()
-        return try Images.bitmap(plan.render(source, time: time))
+        return try Images.bitmap(plan.render(input, time: time))
     }
     func swatch(_ source: CIImage, edit: Edit) throws -> CGImage {
         try Task.checkCancellation()
@@ -48,6 +57,7 @@ final class Studio: ObservableObject {
     private var startEdit: Edit?
     private var sourceTask: Task<Void, Never>?
     private var renderTask: Task<Void, Never>?
+    private var renderVersion: UInt64 = 0
     private var saveTask: Task<Void, Never>?
     private var noticeTask: Task<Void, Never>?
     private var playTask: Task<Void, Never>?
@@ -76,6 +86,7 @@ final class Studio: ObservableObject {
         stopPlayback()
         sourceTask?.cancel()
         renderTask?.cancel()
+        renderTask = nil
         source = nil
         original = nil
         preview = nil
@@ -108,18 +119,24 @@ final class Studio: ObservableObject {
     }
 
     func render() {
-        renderTask?.cancel()
-        guard let project = current, let source else { return }
-        let list = projects, point = playhead
+        // Complete the in-flight frame while coalescing newer slider values. Cancelling
+        // every frame during fast gestures would starve the preview on slower phones.
+        renderVersion &+= 1
+        guard renderTask == nil else { return }
         renderTask = Task {
-            do {
-                if startEdit != nil { try await Task.sleep(for: .milliseconds(16)) }
-                let result = try await PreviewEngine.shared.preview(source, project: project, store: store,
-                                                                   projects: list, time: point)
-                try Task.checkCancellation()
-                preview = result
-            } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+            defer { if !Task.isCancelled { renderTask = nil } }
+            while !Task.isCancelled, let project = current, let source {
+                let version = renderVersion
+                do {
+                    let result = try await PreviewEngine.shared.preview(source, project: project, store: store,
+                                                                       projects: projects, time: playhead,
+                                                                       interactive: startEdit != nil)
+                    try Task.checkCancellation()
+                    if current?.id == project.id { preview = result }
+                } catch {
+                    if !Task.isCancelled && version == renderVersion { self.error = error.localizedDescription }
+                }
+                if version == renderVersion { return }
             }
         }
     }
@@ -208,6 +225,7 @@ final class Studio: ObservableObject {
     func finishChange() {
         if let startEdit { history.record(startEdit, edit) }
         startEdit = nil
+        render()
         save()
     }
     func set(_ next: Edit) {
@@ -287,6 +305,23 @@ final class Studio: ObservableObject {
         next.activeProject = nil
         if commit(next) { load() }
     }
+    func renameRoll(_ name: String) {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        var next = library
+        let i = next.rollIndex
+        next.rolls[i].name = String(title.prefix(45))
+        commit(next)
+    }
+    func removeEmptyRoll() {
+        guard library.rolls.count > 1, library.projects.isEmpty else { return }
+        var next = library
+        let index = next.rollIndex
+        next.rolls.remove(at: index)
+        next.activeRoll = next.rolls[max(0, index - 1)].id
+        next.activeProject = next.projects.first?.id
+        if commit(next) { load() }
+    }
     func reorganize(_ id: UUID, _ destination: UUID) {
         var next = library
         next.activeProject = current?.id
@@ -303,6 +338,7 @@ final class Studio: ObservableObject {
                 var design = next.rolls[i].projects[j].edit.design
                 if let id = design.extraID, ids.contains(id) { design.extraID = nil }
                 if let id = design.thirdID, ids.contains(id) { design.thirdID = nil }
+                if let id = design.fourthID, ids.contains(id) { design.fourthID = nil }
                 next.rolls[i].projects[j].edit.design = design
             }
         }

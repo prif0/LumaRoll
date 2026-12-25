@@ -96,7 +96,7 @@ struct MediaStore {
         let d = project.edit.design
         guard d.layout.canCombine else { return [:] }
         var photos = [UUID: CIImage]()
-        for key in [d.extraID, d.thirdID].compactMap({ $0 }) {
+        for key in Set([d.extraID, d.thirdID, d.fourthID].compactMap({ $0 })) {
             guard let companion = all.first(where: { $0.id == key && !$0.isVideo }) else { continue }
             photos[key] = try Images.load(url(companion), maxSide: side)
         }

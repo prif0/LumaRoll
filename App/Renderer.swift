@@ -173,9 +173,9 @@ struct RenderPlan {
         if !slots.isEmpty {
             output = CIImage(color: CIColor(color: edit.design.mat.color)).cropped(to: rect)
             for (index, slot) in slots.enumerated() {
-                let key = index == 1 ? edit.design.extraID : edit.design.thirdID
+                let key = index == 1 ? edit.design.extraID : (index == 2 ? edit.design.thirdID : edit.design.fourthID)
                 let incoming: CIImage
-                if index == 1 || index == 2, let key, let extra = companions[key] {
+                if index > 0, let key, let extra = companions[key] {
                     incoming = develop(extra, time: time)
                 } else if index > 0 && edit.design.layout.canCombine {
                     let focus = image.extent.insetBy(dx: size.width * 0.093 * CGFloat(index),

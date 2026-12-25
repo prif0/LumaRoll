@@ -45,6 +45,8 @@ struct RollView: View {
     @State private var selected = Set<UUID>()
     @State private var confirmDelete = false
     @State private var createRoll = false
+    @State private var renaming = false
+    @State private var confirmEmptyRoll = false
     @State private var rollName = ""
     @State private var batch = false
     @State private var pasteKind: Bool?
@@ -107,7 +109,17 @@ struct RollView: View {
                             }
                         }
                         Divider()
-                        Button("New roll", systemImage: "plus") { createRoll = true }
+                        Button("New roll", systemImage: "plus") {
+                            renaming = false; rollName = ""; createRoll = true
+                        }
+                        Button("Rename roll", systemImage: "pencil") {
+                            renaming = true; rollName = title; createRoll = true
+                        }
+                        if items.isEmpty && studio.library.rolls.count > 1 {
+                            Button("Remove empty roll", systemImage: "trash", role: .destructive) {
+                                confirmEmptyRoll = true
+                            }
+                        }
                     } label: {
                         HStack(spacing: 6) {
                             Text(title).font(.headline).foregroundStyle(Palette.ink).lineLimit(1)
@@ -118,15 +130,19 @@ struct RollView: View {
                 ToolbarItem(placement: .topBarTrailing) { ImportButton() }
             }.navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $batch) { ExportView(items: batchItems, all: studio.projects, store: studio.store) }
-            .alert("New roll", isPresented: $createRoll) {
+            .alert(renaming ? "Rename roll" : "New roll", isPresented: $createRoll) {
                 TextField("Roll name", text: $rollName)
                 Button("Cancel", role: .cancel) { rollName = "" }
-                Button("Create") {
-                    studio.addRoll(rollName)
+                Button(renaming ? "Save" : "Create") {
+                    if renaming { studio.renameRoll(rollName) } else { studio.addRoll(rollName) }
                     selecting = false
                     selected.removeAll()
                     rollName = ""
                 }.disabled(rollName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .confirmationDialog("Remove the empty roll “\(title)”?", isPresented: $confirmEmptyRoll,
+                                titleVisibility: .visible) {
+                Button("Remove roll", role: .destructive) { studio.removeEmptyRoll() }
             }
             .confirmationDialog("Remove \(selected.count) from this roll?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Remove projects", role: .destructive) {

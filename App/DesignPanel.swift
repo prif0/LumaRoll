@@ -39,10 +39,14 @@ struct DesignPanel: View {
     @EnvironmentObject var studio: Studio
     @Binding var editText: Bool
     @Binding var customize: Bool
+    @State private var templates = false
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Print studio").font(.subheadline.weight(.semibold))
+                Button { templates = true } label: {
+                    Label("Templates", systemImage: "rectangle.grid.2x2")
+                        .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
+                }.accessibilityIdentifier("templates")
                 Spacer()
                 Button("Reset design") { studio.change { $0.design = Design() } }
                     .font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
@@ -55,11 +59,13 @@ struct DesignPanel: View {
                                selected: studio.edit.design.layout == layout) {
                             studio.change {
                                 let old = $0.design
-                                let isDefault = old.text == Design.template(old.layout, keeping: "").text
+                                let isDefault = old.text == Design.template(old.layout, keeping: "").text ||
+                                    old.series?.setting.captions.contains(old.text) == true
                                 var d = Design.template(layout, keeping: isDefault ? "" : old.text)
                                 if layout.canCombine {
                                     d.extraID = old.extraID
                                     d.thirdID = old.thirdID
+                                    d.fourthID = old.fourthID
                                 }
                                 $0.design = d
                             }
@@ -81,6 +87,7 @@ struct DesignPanel: View {
                 .accessibilityIdentifier("customize")
             }.font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
         }.dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .sheet(isPresented: $templates) { TemplatePicker() }
     }
 }
 
@@ -201,6 +208,9 @@ struct DesignOptions: View {
                         companion("Second photo", \.extraID)
                         if [.triptych, .contact].contains(studio.edit.design.layout) {
                             companion("Third photo", \.thirdID)
+                        }
+                        if studio.edit.design.layout == .contact {
+                            companion("Fourth photo", \.fourthID)
                         }
                     }
                 }.padding(.top, 12)

@@ -2,6 +2,7 @@ import XCTest
 import CoreImage
 import AVFoundation
 import UIKit
+import SwiftUI
 @testable import LumaRoll
 
 final class LumaRollTests: XCTestCase {
@@ -146,6 +147,34 @@ final class LumaRollTests: XCTestCase {
         XCTAssertFalse(history.canRedo)
     }
 
+    func testAllStoryTemplatesRenderUniquePrintsAndRetainCustomCaptions() throws {
+        let src = try input(286)
+        var seen = Set<Data>()
+        let epoch = Date(timeIntervalSince1970: 1_700_000_000)
+        for series in StorySeries.allCases {
+            XCTAssertEqual(series.setting.captions.count, Story.layouts.count)
+            for slot in Story.layouts.indices {
+                try autoreleasepool {
+                    let template = Story(series: series, slot: slot)
+                    let edit = template.apply(to: Edit(), ratio: .portrait)
+                    let plan = RenderPlan(edit: edit, input: src.extent.size, date: epoch)
+                    let frame = plan.render(src)
+                    XCTAssertEqual(frame.extent.width / frame.extent.height, 0.8, accuracy: 0.01)
+                    let print = try signature(frame)
+                    XCTAssertTrue(seen.insert(print).inserted, "Duplicate print \(template.id)")
+                    let other = Edit(look: "Ink", design: Design(text: "Custom title"))
+                    let changed = template.apply(to: other, ratio: .story)
+                    XCTAssertEqual(changed.look, "Ink")
+                    XCTAssertEqual(changed.design.text, "Custom title")
+                    XCTAssertEqual(changed.crop.aspect, .story)
+                    let roundTrip = try JSONDecoder().decode(Edit.self, from: JSONEncoder().encode(changed))
+                    XCTAssertEqual(roundTrip, changed)
+                }
+            }
+        }
+        XCTAssertEqual(seen.count, 160)
+    }
+
     func testPersistenceRollsAndPastePreserveFraming() throws {
         var model = try store.read()
         var e = Edit(look: "Milk", amount: 72)
@@ -238,6 +267,103 @@ final class LumaRollTests: XCTestCase {
         XCTAssertEqual(try store.read().projects, app.library.projects)
         app.delete([second.id])
         XCTAssertEqual(try store.read().projects.count, 1)
+    }
+
+    @MainActor
+    func testRapidPreviewEndsAtFullQualityAndUndoesOnce() async throws {
+        let app = Studio(store: store)
+        app.load()
+        for _ in 0..<100 where app.source == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let source = try XCTUnwrap(app.source)
+        let original = app.edit
+        app.startChange()
+        for step in 1...50 {
+            app.change { $0[.contrast] = Double(step) }
+            if step.isMultiple(of: 10) { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        app.finishChange()
+        let final = try XCTUnwrap(app.current)
+        XCTAssertEqual(final.edit[.contrast], 50)
+        XCTAssertEqual(try store.read().current?.edit, final.edit)
+        let expected = try await PreviewEngine.shared.preview(source, project: final, store: store,
+                                                               projects: app.projects, time: 0)
+        let wanted = try signature(CIImage(cgImage: expected))
+        var match = false
+        for _ in 0..<100 {
+            if let frame = app.preview, frame.width == expected.width, frame.height == expected.height,
+               try signature(CIImage(cgImage: frame)) == wanted { match = true; break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(match, "A stale or low resolution preview survived the gesture")
+        XCTAssertNil(app.error)
+        app.undo()
+        XCTAssertEqual(app.edit, original)
+        XCTAssertFalse(app.history.canUndo)
+        app.redo()
+        XCTAssertEqual(app.edit, final.edit)
+    }
+
+    @MainActor
+    func testRollLifecyclePreservesOriginalsAndActiveProject() throws {
+        let app = Studio(store: store)
+        let original = try XCTUnwrap(app.current)
+        app.removeEmptyRoll()
+        XCTAssertEqual(app.library.rolls.count, 1)
+        app.addRoll(" Travel ")
+        XCTAssertNil(app.current)
+        XCTAssertEqual(app.library.rolls.last?.name, "Travel")
+        app.renameRoll("  Summer  ")
+        XCTAssertEqual(try store.read().rolls.last?.name, "Summer")
+        app.addSample()
+        app.removeEmptyRoll()
+        XCTAssertEqual(app.library.rolls.count, 2, "A non-empty roll must never be silently removed")
+        let second = try XCTUnwrap(app.current)
+        XCTAssertNotEqual(original.id, second.id)
+        app.delete([second.id])
+        app.removeEmptyRoll()
+        XCTAssertEqual(try store.read().current, original)
+        XCTAssertNoThrow(try store.url(original))
+    }
+
+    @MainActor
+    func testContrastAndFallbackRenderer() throws {
+        func luminance(_ color: Color) -> Double {
+            var r = CGFloat(0), g = CGFloat(0), b = CGFloat(0), a = CGFloat(0)
+            XCTAssertTrue(UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a))
+            func linear(_ c: CGFloat) -> Double {
+                let s = Double(c)
+                return s < 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722
+        }
+        for background in [Palette.base, Palette.surface, Palette.tile] {
+            for text in [Palette.ink, Palette.muted, Palette.gold] {
+                XCTAssertGreaterThanOrEqual((luminance(text) + 0.05) / (luminance(background) + 0.05), 4.5)
+            }
+        }
+        let frame = try input(260)
+        let recipe = Edit(look: "Honey", values: [.vignette: 20, .grain: 46, .dust: 19],
+                          design: Design(layout: .instant, text: "Fallback"))
+        let rendered = RenderPlan(edit: recipe, input: frame.extent.size).render(frame)
+        let cpu = try XCTUnwrap(Images.cpu.createCGImage(rendered, from: rendered.extent, format: .RGBA8,
+                                                        colorSpace: ColorLab.space))
+        XCTAssertEqual(cpu.width, Int(frame.extent.width))
+        XCTAssertGreaterThan(Set(try signature(CIImage(cgImage: cpu))).count, 60)
+    }
+
+    func testFourthPhotoFeedsTheContactSheet() throws {
+        let frame = try input(240)
+        let token = UUID()
+        let extra = CIImage(color: .green).cropped(to: frame.extent)
+        let edit = Edit(design: Design(layout: .contact, fourthID: token))
+        let base = RenderPlan(edit: edit, input: frame.extent.size).render(frame)
+        let plan = RenderPlan(edit: edit, input: frame.extent.size, companions: [token: extra])
+        let composed = plan.render(frame)
+        let corner = CGRect(x: frame.extent.width * 0.6, y: frame.extent.height * 0.1,
+                            width: 22, height: 22)
+        XCTAssertNotEqual(try signature(base.cropped(to: corner)), try signature(composed.cropped(to: corner)))
     }
 
     func testVideoImportPortraitPlaybackAndExportWithAudio() async throws {

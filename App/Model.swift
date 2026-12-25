@@ -193,6 +193,8 @@ struct Design: Codable, Equatable {
     var shadow = true
     var extraID: UUID?
     var thirdID: UUID?
+    var series: StorySeries?
+    var fourthID: UUID?
 }
 
 struct Motion: Codable, Equatable {

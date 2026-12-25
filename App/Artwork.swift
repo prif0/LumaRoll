@@ -271,6 +271,7 @@ enum Artwork {
             label(stamp, x: 0.75, y: 0.91, size: 51 * u, face: .mono, color: mat, shadow: true)
         default: break
         }
+        if let series = d.series { series.draw(on: ctx, in: rect, design: d) }
         label(d.text, x: d.x, y: d.y, size: min(w, h) * d.size / 100, face: d.face, color: d.ink.color, shadow: d.shadow)
     }
 }

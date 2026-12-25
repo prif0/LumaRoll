@@ -30,17 +30,53 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
-    func testSystemPhotoPickerPresentation() {
+    func testImportMovieFromSystemPickerAndPlay() {
         hit("import")
-        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel","Close","Add"])).firstMatch
-        let ready = close.waitForExistence(timeout: 12)
-        let tree = XCTAttachment(string: String(app.debugDescription.prefix(35000)))
-        tree.name = "Picker accessibility"
+        let match = NSPredicate(format: "label BEGINSWITH[c] 'Video,' OR label BEGINSWITH[c] 'Video ' OR label CONTAINS[c] '0:03'")
+        let clip = app.descendants(matching: .any).matching(match).firstMatch
+        let ready = clip.waitForExistence(timeout: 24)
+        attachTree("Picker accessibility")
+        capture("06-Import")
+        XCTAssertTrue(ready, "The seeded video must be accessible in the picker")
+        clip.tap()
+        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'Done' OR label == 'Open'")).firstMatch
+        if !add.waitForExistence(timeout: 6) { attachTree("Selection") }
+        XCTAssertTrue(add.exists)
+        add.tap()
+        let play = app.buttons["play"]
+        if !play.waitForExistence(timeout: 18) { attachTree("Import outcome") }
+        XCTAssertTrue(play.exists)
+        waitUntilEnabled(play)
+        hit("tool-Video")
+        capture("08-Clip")
+        hit("play")
+        let started = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Pause clip'"), object: play)
+        XCTAssertEqual(XCTWaiter.wait(for: [started], timeout: 12), .completed)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+    }
+
+    private func attachTree(_ title: String) {
+        let tree = XCTAttachment(string: String(app.debugDescription.suffix(45000)))
+        tree.name = title
         tree.lifetime = .keepAlways
         add(tree)
-        capture("06-Import")
-        XCTAssertTrue(ready || app.collectionViews.firstMatch.exists || app.sheets.firstMatch.exists,
-                      "The system media browser must open")
+    }
+
+    func testSavePNGThroughPhotosAndReturnToEditor() {
+        hit("export")
+        let png = app.buttons["PNG"].firstMatch
+        XCTAssertTrue(png.waitForExistence(timeout: 5))
+        png.tap()
+        hit("save-photos")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        let exported = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: app.buttons["export"])
+        if XCTWaiter.wait(for: [exported], timeout: 16) != .completed {
+            attachTree("Save outcome")
+            XCTFail("Saving the edited PNG should return to the editor")
+        }
+        XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
     func testEditingFlow() {
@@ -105,5 +141,37 @@ final class EditorTests: XCTestCase {
         hit("close-export")
         hit("roll-done")
         XCTAssertTrue(app.buttons["library"].waitForExistence(timeout: 6))
+    }
+
+    func testTemplateGallery() {
+        hit("tool-Studio")
+        hit("templates")
+        hit("story-1")
+        hit("collection-Editorial")
+        hit("story-0")
+        capture("07-Templates")
+        hit("apply-template")
+        waitUntilEnabled(app.buttons["undo"])
+        hit("undo")
+        waitUntilEnabled(app.buttons["redo"])
+    }
+
+    func testKeyboardShortcutsAndTouchTargetSizes() throws {
+        for identifier in ["library","export","import","undo","redo","compare","more","tool-Looks",
+                           "tool-Adjust","tool-HSL","tool-Effects","tool-Crop","tool-Studio"] {
+            let button = app.buttons[identifier].firstMatch
+            XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, identifier)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, identifier)
+            XCTAssertFalse(button.label.isEmpty, identifier)
+        }
+        hit("look-Roma")
+        waitUntilEnabled(app.buttons["undo"])
+        app.typeKey("z", modifierFlags: .command)
+        waitUntilEnabled(app.buttons["redo"])
+        app.typeKey("z", modifierFlags: [.command, .shift])
+        waitUntilEnabled(app.buttons["undo"])
+        app.typeKey("e", modifierFlags: .command)
+        XCTAssertTrue(app.buttons["share-files"].waitForExistence(timeout: 6))
+        hit("close-export")
     }
 }

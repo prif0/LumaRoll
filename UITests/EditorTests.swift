@@ -58,7 +58,8 @@ final class EditorTests: XCTestCase {
             let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: photo)
             XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 6), .completed)
         }
-        let add = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Add' OR label BEGINSWITH 'Done' OR label == 'Open'")).firstMatch
+        // The editor behind the system picker also has an "Add to Favorites" button.
+        let add = app.buttons.matching(NSPredicate(format: "identifier == 'Add' OR label == 'Add' OR label == 'Done' OR label == 'Open'")).firstMatch
         if !add.waitForExistence(timeout: 6) { attachTree("Selection") }
         XCTAssertTrue(add.exists)
         add.tap()

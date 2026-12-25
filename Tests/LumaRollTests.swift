@@ -33,8 +33,12 @@ final class LumaRollTests: XCTestCase {
     func testPresetBankIsDistinctAndAmountZeroIsNeutral() throws {
         let source = try input(130)
         let original = try signature(source)
-        XCTAssertEqual(Look.all.count, 32)
-        XCTAssertEqual(Set(Look.all.map(\.name)).count, 32)
+        XCTAssertEqual(Look.all.count, 24)
+        XCTAssertEqual(Set(Look.all.map(\.name)).count, 24)
+        for retired in ["Ember", "Citrus", "Mist", "Nocturne", "Neon", "Ice", "Lagoon", "Sepia"] {
+            XCTAssertFalse(Look.all.contains(Look.named(retired)))
+            XCTAssertNotEqual(Look.named(retired), .neutral)
+        }
         XCTAssertEqual(Look.all.prefix(3).map(\.name), ["Riviera", "Roma", "Apricot"])
         XCTAssertTrue(Look.all.allSatisfy { $0 != .neutral })
         XCTAssertEqual(Look.profiles.count, 60)
@@ -254,6 +258,8 @@ final class LumaRollTests: XCTestCase {
     }
 
     func testTwelveMegapixelOrientationAndExportPrivacy() async throws {
+        Images.context.clearCaches()
+        Images.cpu.clearCaches()
         let size = CGSize(width: 4032, height: 3024)
         let original = temp.appendingPathComponent("camera.jpg")
         try autoreleasepool {
@@ -367,6 +373,32 @@ final class LumaRollTests: XCTestCase {
         app.removeRecipe(saved.id)
         XCTAssertNil(try store.read().importRecipeID)
         XCTAssertEqual(app.current?.edit, received.style)
+    }
+
+    @MainActor
+    func testSmartBatchBalancesEachPhotoAndPreservesEdits() throws {
+        var library = Library()
+        var dark = Project(file: "Amalfi.png", meter: PhotoMeter(key: 0.12, range: 0.4, chroma: 0.1, highlights: 0.5))
+        dark.edit.crop = Crop(aspect: .square)
+        dark.edit.autoTone = AutoTone()
+        dark.edit[.contrast] = 7
+        let bright = Project(file: "Amalfi.png", meter: PhotoMeter(key: 0.8, range: 0.9, chroma: 0.2, highlights: 0.97))
+        library.projects += [dark, bright]
+        try store.write(library)
+        let app = Studio(store: store)
+        let choice = AutoTone(character: .bold, lowLight: true)
+        app.batchChange([dark.id, bright.id]) { $0.smartEdit(choice) }
+        let saved = try store.read().projects
+        XCTAssertEqual(saved[0], library.projects[0])
+        XCTAssertEqual(saved[1].versions?.first?.edit, dark.edit)
+        XCTAssertEqual(saved[1].edit.crop, dark.edit.crop)
+        let first = saved[1].edit.resolved(using: saved[1].meter)
+        let second = saved[2].edit.resolved(using: saved[2].meter)
+        XCTAssertEqual(first[.contrast], 7)
+        XCTAssertGreaterThan(first[.exposure], 0)
+        XCTAssertLessThan(second[.exposure], 0)
+        XCTAssertEqual(saved[2].edit.autoTone?.character, .bold)
+        XCTAssertEqual(saved[2].versions?.first?.edit, bright.edit)
     }
 
     @MainActor

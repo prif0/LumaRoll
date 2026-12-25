@@ -30,6 +30,27 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
+    func testSmartModeAndBatchEdit() {
+        hit("editor-mode")
+        hit("Smart mode")
+        hit("smart-auto")
+        hit("smart-lighter")
+        hit("smart-soft")
+        XCTAssertTrue(app.buttons["smart-soft"].isSelected)
+        capture("26-Smart")
+        hit("smart-batch")
+        hit("smart-all")
+        hit("smart-bold")
+        waitUntilEnabled(app.buttons["smart-apply"])
+        capture("27-Batch")
+        hit("smart-apply")
+        XCTAssertTrue(app.buttons["smart-batch"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["smart-bold"].isSelected)
+        hit("editor-mode")
+        hit("Full editor")
+        XCTAssertTrue(app.buttons["tool-Adjust"].waitForExistence(timeout: 5))
+    }
+
     func testPhotoBrushAndUndo() {
         hit("more")
         hit("Brush")

@@ -139,6 +139,8 @@ struct Editor: View {
     @State private var showClips = false
     @State private var review: ReviewPage?
     @State private var painting = false
+    @State private var smart = false
+    @State private var smartBatch = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -150,23 +152,28 @@ struct Editor: View {
                         .padding(.horizontal, short ? 8 : 14)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     actions
-                    VStack(spacing: 0) {
-                        switch panel {
-                        case .looks: LooksPanel(saving: $savingLook, short: short)
-                        case .adjust: DialsPanel(effects: false, short: short)
-                        case .texture: DialsPanel(effects: true, short: short)
-                        case .color: ColorPanel()
-                        case .crop: CropPanel()
-                        case .design: DesignPanel(editText: $showText, customize: $showDesign)
-                        case .motion: MotionPanel(showClips: $showClips)
+                    if smart {
+                        SmartPanel { studio.pausePlayback(); smartBatch = true }
+                            .disabled(!studio.editable)
+                    } else {
+                        VStack(spacing: 0) {
+                            switch panel {
+                            case .looks: LooksPanel(saving: $savingLook, short: short)
+                            case .adjust: DialsPanel(effects: false, short: short)
+                            case .texture: DialsPanel(effects: true, short: short)
+                            case .color: ColorPanel()
+                            case .crop: CropPanel()
+                            case .design: DesignPanel(editText: $showText, customize: $showDesign)
+                            case .motion: MotionPanel(showClips: $showClips)
+                            }
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: short ? 182 : (type.isAccessibilitySize ? 226 : 195))
+                        .background(Palette.surface)
+                        .disabled(!studio.editable)
+                        Divider().overlay(Color.white.opacity(0.10))
+                        panelStrip
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: short ? 182 : (type.isAccessibilitySize ? 226 : 195))
-                    .background(Palette.surface)
-                    .disabled(!studio.editable)
-                    Divider().overlay(Color.white.opacity(0.10))
-                    panelStrip
                 } else {
                     empty
                 }
@@ -190,6 +197,9 @@ struct Editor: View {
         }
         .sheet(isPresented: $studio.showRoll) {
             RollView().modifier(StudioMessages())
+        }
+        .sheet(isPresented: $smartBatch) {
+            SmartBatch(initial: studio.edit.autoTone ?? AutoTone()).modifier(StudioMessages())
         }
         .sheet(isPresented: $studio.showExport) {
             ExportView(items: studio.exportList, all: studio.projects, store: studio.store)
@@ -221,9 +231,16 @@ struct Editor: View {
 
     private var header: some View {
         ZStack {
-            Text("LumaRoll").font(.system(.title2, design: .serif, weight: .semibold).italic())
-                .tracking(-0.65).lineLimit(1).minimumScaleFactor(0.72).padding(.horizontal, 98)
-                .accessibilityAddTraits(.isHeader)
+            Menu {
+                Button("Full editor", systemImage: smart ? "slider.horizontal.3" : "checkmark") { changeMode(false) }
+                Button("Smart mode", systemImage: smart ? "checkmark" : "wand.and.stars") { changeMode(true) }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(smart ? "Smart" : "LumaRoll").font(.system(.title2, design: .serif, weight: .semibold).italic())
+                        .tracking(-0.65).lineLimit(1).minimumScaleFactor(0.68)
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                }.foregroundStyle(smart ? Palette.gold : Palette.ink).frame(minHeight: 44)
+            }.padding(.horizontal, 108).accessibilityIdentifier("editor-mode")
             HStack(spacing: 0) {
                 IconButton("Project library", "square.grid.2x2") {
                     studio.pausePlayback()
@@ -249,6 +266,13 @@ struct Editor: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(height: 55)
+    }
+
+    private func changeMode(_ enabled: Bool) {
+        studio.picker = nil
+        showingOriginal = false
+        panel = .looks
+        smart = enabled
     }
 
     private var actions: some View {

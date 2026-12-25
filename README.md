@@ -13,7 +13,8 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 ## Edit
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
-- Browse 32 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
+- Browse 24 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
+- Tap the title at the top and choose **Smart mode**. Use Auto, a brightness or mood, or Low light. Choose **Batch Edit** to apply those choices to photos in this roll. Each photo uses its own light and color readings, keeps its local adjustments and gets a backup in Versions when changed. Return to **Full editor** to fine-tune Adjust and HSL.
 - **Looks → Picks** recommends six of those looks based on the subject, lighting and colors. Each starts at a suggested intensity. Use All if you prefer to begin at 100%.
 - On a photo open **… → Brush**. Choose Brighten, Darken, Soften, Desaturate or Erase. Set the size and strength before tapping or dragging on the photograph. The colored guide follows your finger and previews the finished change when you lift it. Compare hides the strokes. Apply commits the session as a single undoable edit. You can reopen Brush to erase individual areas. It works on the main photo underneath Studio frames and captions. Strokes stay with that project and are excluded from shared looks and batch paste.
 - Choose **… → Match photo** to borrow the palette of a reference. Try **Color only** to keep exposure settings, or include light. Compare before applying. The result uses ordinary Adjust and HSL controls and can be undone in one step. The reference is analyzed on the device. Its temporary working copy is removed after analysis and the reference is never added to the roll. This is an approximate match based on color statistics.

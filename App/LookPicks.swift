@@ -15,13 +15,13 @@ struct LookPicks {
             names = ["Apricot", "Capri", "Muse", "Roma", "Petal", "Graphite"]
         } else if let reading, reading.key < 0.30 {
             title = "Picks for low light"
-            names = ["Fresco", "Apricot", "Notte", "Chrome", "Neon", "Silver"]
+            names = ["Fresco", "Apricot", "Notte", "Chrome", "Capri", "Silver"]
         } else if (scene?.sky ?? 0) > 0.075 || (colors[.aqua] ?? 0) > 0.12 {
             title = "Picks for water and sky"
-            names = ["Lido", "Riviera", "Capri", "Salt", "Lagoon", "Procida"]
+            names = ["Lido", "Riviera", "Capri", "Salt", "Marine", "Procida"]
         } else if (colors[.green] ?? 0) > 0.12 {
             title = "Picks for greenery"
-            names = ["Oliva", "Riviera", "Grove", "Capri", "Citrus", "Ink"]
+            names = ["Oliva", "Riviera", "Grove", "Capri", "Honey", "Ink"]
         } else if (colors[.orange] ?? 0) + (colors[.red] ?? 0) > 0.24 {
             title = "Picks for warm colors"
             names = ["Roma", "Apricot", "Caffè", "Muse", "Fresco", "Corallo"]

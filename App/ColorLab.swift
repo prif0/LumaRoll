@@ -92,9 +92,8 @@ struct Look: Identifiable, Equatable {
     static func named(_ name: String) -> Look { profiles.first { $0.name == name } ?? neutral }
     static let all: [Look] = [
         "Riviera", "Roma", "Apricot", "Muse", "Capri", "Lido", "Corallo", "Procida",
-        "Oliva", "Caffè", "Notte", "Fresco", "Honey", "Ember", "Citrus", "Cloud",
-        "Petal", "Mist", "Bloom", "Nocturne", "Velvet", "Grove", "Chrome", "Neon",
-        "Ice", "Lagoon", "Salt", "Marine", "Ink", "Graphite", "Silver", "Sepia"
+        "Oliva", "Caffè", "Notte", "Fresco", "Honey", "Cloud", "Petal", "Bloom",
+        "Velvet", "Grove", "Chrome", "Salt", "Marine", "Ink", "Graphite", "Silver"
     ].map { named($0) }
 }
 

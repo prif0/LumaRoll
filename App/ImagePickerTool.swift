@@ -2,8 +2,14 @@ import SwiftUI
 import CoreImage
 
 enum ImagePickerTool {
-    case light, color
-    var prompt: String { self == .light ? "Tap where you want light" : "Tap a color in the photo" }
+    case light, color, neutral
+    var prompt: String {
+        switch self {
+        case .light: return "Tap where you want light"
+        case .color: return "Tap a color in the photo"
+        case .neutral: return "Tap a gray or white area"
+        }
+    }
 }
 
 extension Channel {
@@ -21,6 +27,10 @@ extension Channel {
 
     // Average a small area to avoid selecting a single grain or compression artifact.
     static func sample(_ image: CGImage, at point: CGPoint) -> Channel? {
+        guard let rgb = average(image, at: point) else { return nil }
+        return closest(rgb.x, rgb.y, rgb.z)
+    }
+    static func average(_ image: CGImage, at point: CGPoint) -> SIMD3<Double>? {
         let source = CIImage(cgImage: image)
         let x = point.x * source.extent.width, y = point.y * source.extent.height
         let box = CGRect(x: x.rounded() - 3, y: y.rounded() - 3, width: 7, height: 7)
@@ -36,7 +46,7 @@ extension Channel {
                                   format: .RGBA8, colorSpace: ColorLab.space)
         }
         guard rgba[3] > 128 else { return nil }
-        return closest(Double(rgba[0])/255, Double(rgba[1])/255, Double(rgba[2])/255)
+        return SIMD3(Double(rgba[0]), Double(rgba[1]), Double(rgba[2])) / 255
     }
 }
 
@@ -73,7 +83,19 @@ extension Studio {
 
     func pickPoint(_ point: CGPoint) {
         guard let tool = picker, let preview, let source, editable else { return }
-        if tool == .color {
+        if tool == .neutral {
+            guard let rgb = Channel.average(preview, at: point),
+                  let correction = WhiteBalance.correction(rgb) else {
+                flash("Try a neutral midtone")
+                return
+            }
+            let current = controls
+            change {
+                $0[.warmth] = current[.warmth] + correction.warmth
+                $0[.tint] = current[.tint] + correction.tint
+            }
+            flash("White balance adjusted")
+        } else if tool == .color {
             guard let band = Channel.sample(preview, at: point) else {
                 flash("Try a more colorful spot")
                 return

@@ -223,6 +223,7 @@ struct LooksPanel: View {
 
 private struct AutoControls: View {
     @EnvironmentObject var studio: Studio
+    @State private var settingAmount = false
     let close: () -> Void
     private var tone: AutoTone { studio.edit.autoTone ?? AutoTone() }
     private var focusLabel: String {
@@ -235,7 +236,13 @@ private struct AutoControls: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("Auto", systemImage: "wand.and.stars").foregroundStyle(Palette.gold)
+                Button {
+                    settingAmount.toggle()
+                } label: {
+                    Label("Auto \(Int(tone.amount ?? 100))%", systemImage: "slider.horizontal.3")
+                        .foregroundStyle(Palette.gold).frame(minHeight: 44)
+                }.accessibilityIdentifier("auto-amount")
+                    .accessibilityHint("Change the amount of automatic correction")
                 Text(focusLabel + " · " + studio.edit.look)
                     .foregroundStyle(Palette.muted).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer()
@@ -243,6 +250,20 @@ private struct AutoControls: View {
                     .frame(minWidth: 52, minHeight: 44)
                     .accessibilityIdentifier("auto-done")
             }.font(.subheadline.weight(.semibold))
+            if settingAmount {
+                Rail(title: "Auto", value: Binding(get: { tone.amount ?? 100 }, set: { value in
+                    studio.change { $0.autoTone?.amount = value == 100 ? nil : value }
+                }), baseline: 100)
+                Button("Light and contrast") { settingAmount = false }
+                    .frame(minHeight: 42).font(.subheadline)
+            } else {
+                lightPickers
+            }
+            actions
+        }.padding(.horizontal, 16).dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    @ViewBuilder private var lightPickers: some View {
             Picker("Brightness", selection: Binding(get: { tone.light }, set: { light in
                 studio.change { $0.autoTone?.light = light }
             })) {
@@ -253,6 +274,9 @@ private struct AutoControls: View {
             })) {
                 ForEach(AutoTone.Character.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
             }.pickerStyle(.segmented).frame(minHeight: 44)
+    }
+
+    private var actions: some View {
             HStack {
                 Button("Off") { studio.change { $0.autoTone = nil }; close() }
                     .accessibilityLabel("Turn off Auto").accessibilityIdentifier("auto-off")
@@ -265,10 +289,14 @@ private struct AutoControls: View {
                 .accessibilityIdentifier("auto-low")
                 .accessibilityHint("Lifts underexposed areas and protects highlights")
                 Spacer()
-                Button("Reset") { studio.change { $0.autoTone = AutoTone() } }
+                Button("Reset") {
+                    studio.change { edit in
+                        let manual = edit.autoTone?.manual
+                        edit.autoTone = AutoTone(manual: manual)
+                    }
+                }
                     .frame(minWidth: 44, minHeight: 44).disabled(tone == AutoTone())
             }.font(.subheadline)
-        }.padding(.horizontal, 16).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -342,8 +370,10 @@ struct DialsPanel: View {
                             studio.change { $0.lightPoint = nil }
                         }.font(.caption).frame(minHeight: 44).accessibilityIdentifier("restore-focus")
                     }
+                } else if effects {
+                    Text("Textures & light").font(.subheadline.weight(.semibold))
                 } else {
-                    Text(effects ? "Textures & light" : "Light & tone").font(.subheadline.weight(.semibold))
+                    QuickFixMenu { dial = $0 }
                 }
                 Spacer()
                 Button("Reset group") {
@@ -402,7 +432,11 @@ struct ColorPanel: View {
             }
             IconButton("Reset all colors", "arrow.counterclockwise") {
                 studio.picker = nil
-                studio.change { edit in for c in Channel.allCases { edit[c] = HSL() } }
+                studio.change { edit in
+                    edit.colorMix = nil
+                    edit.isolate = nil
+                    for c in Channel.allCases { edit[c] = HSL() }
+                }
             }.accessibilityIdentifier("reset-mix")
         }.padding(.trailing, 4).frame(height: 44)
     }
@@ -430,24 +464,54 @@ struct ColorPanel: View {
                     }
                 }.padding(.horizontal, 9)
             }
-            HStack(spacing: 12) {
-                Button(channel.rawValue.capitalized) { studio.change { $0[channel] = HSL() } }
-                    .font(.caption.weight(.semibold)).foregroundStyle(Palette.muted)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel("Reset \(channel.rawValue)")
+            HStack(spacing: 6) {
+                colorOptions
                 Spacer(minLength: 0)
-                ForEach(["Hue", "Saturation", "Lightness"], id: \.self) { label in
-                    TabText(label, field == label) { field = label }
+                ForEach(["Hue", "Saturation", "Lightness", "Mix"], id: \.self) { label in
+                    TabText(label, field == label) { field = label }.accessibilityIdentifier("hsl-\(label)")
                 }
-            }.padding(.horizontal, 14)
+            }.padding(.horizontal, 10).dynamicTypeSize(...DynamicTypeSize.large)
+            if field == "Mix" {
+                Rail(title: "HSL mix", value: Binding(get: { studio.edit.colorMix ?? 100 }, set: { value in
+                    studio.change { $0.colorMix = value == 100 ? nil : value }
+                }), baseline: 100)
+            } else {
+                channelRail
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+    }
+
+    private var colorOptions: some View {
+        Menu {
+            Button("Keep only \(channel.rawValue)", systemImage: "circle.lefthalf.filled") {
+                studio.change { edit in
+                    if edit.colorMix == 0 { edit.colorMix = nil }
+                    edit.isolate = channel
+                }
+                field = "Mix"
+            }
+            if studio.edit.isolate != nil {
+                Button("Restore all colors", systemImage: "circle.dotted") { studio.change { $0.isolate = nil } }
+            }
+            Button("Reset \(channel.rawValue)") { studio.change { $0[channel] = HSL() } }
+        } label: {
+            HStack(spacing: 3) {
+                Text(channel.rawValue.capitalized)
+                Image(systemName: "chevron.down").font(.caption2)
+            }.font(.caption.weight(.semibold))
+                .foregroundStyle(studio.edit.isolate == nil ? Palette.muted : Palette.gold)
+                .frame(minWidth: 44, minHeight: 44).lineLimit(1).minimumScaleFactor(0.7)
+        }.accessibilityIdentifier("color-options")
+    }
+
+    private var channelRail: some View {
             Rail(title: field, value: Binding(get: { studio.controls[channel][keyPath: path] },
                     set: { new in
                         var changed = studio.controls[channel]
                         changed[keyPath: path] = new
                         studio.change { $0[channel] = changed }
                     }), range: -100...100)
-        }
-        .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }
 
@@ -455,6 +519,7 @@ struct CropPanel: View {
     @EnvironmentObject var studio: Studio
     @State private var control = "Zoom"
     @State private var scanning = false
+    @State private var leveling = false
     private var path: WritableKeyPath<Crop, Double> {
         switch control {
         case "Angle": return \.angle
@@ -477,6 +542,11 @@ struct CropPanel: View {
                     .accessibilityIdentifier("rotate")
                 IconButton("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right",
                            selected: studio.edit.crop.mirrored) { studio.change { $0.crop.mirrored.toggle() } }
+                IconButton("Level horizon", "level", selected: studio.edit.crop.angle != 0) {
+                    control = "Angle"
+                    leveling = true
+                    Task { await studio.level(); leveling = false }
+                }.accessibilityIdentifier("level").disabled(leveling)
                 Spacer()
                 TabText(scanning ? "Scanning…" : "Auto Crop", studio.edit.crop.content != nil) {
                     scanning = true

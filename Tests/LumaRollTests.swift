@@ -327,6 +327,39 @@ final class LumaRollTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchAutoVersionsAndRestore() throws {
+        var library = Library()
+        var second = Project(file: "Amalfi.png")
+        second.edit.crop = Crop(aspect: .square, mirrored: true)
+        second.edit[.grain] = 18
+        library.projects.append(second)
+        try store.write(library)
+        let app = Studio(store: store)
+        app.batchAuto(Set(library.projects.map(\.id)), lowLight: true)
+        let saved = try store.read()
+        XCTAssertTrue(saved.projects.allSatisfy { $0.edit.autoTone?.lowLight == true })
+        XCTAssertEqual(saved.projects.last?.edit.crop, second.edit.crop)
+        XCTAssertEqual(saved.projects.last?.edit[.grain], 18)
+        XCTAssertEqual(saved.projects.last?.versions?.first?.edit, second.edit)
+        app.saveVersion()
+        app.saveVersion()
+        XCTAssertEqual(app.current?.versions?.count, 2)
+        let version = try XCTUnwrap(app.current?.versions?.first)
+        app.removeVersion(version.id)
+        XCTAssertEqual(try store.read().current?.versions?.first?.edit, library.current?.edit)
+    }
+
+    func testExportEdgeLimits() async throws {
+        let file = try await store.export(sample, all: [sample], to: temp, format: .png, photoSize: .small)
+        let image = try Images.load(file)
+        XCTAssertEqual(max(image.extent.width, image.extent.height), 1080)
+        XCTAssertEqual(PhotoSize.large.apply(image).extent, image.extent)
+        let wide = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 4096, height: 1536))
+        XCTAssertEqual(PhotoSize.large.apply(wide).extent.size, CGSize(width: 2048, height: 768))
+        XCTAssertEqual(PhotoSize.full.apply(wide).extent.size, wide.extent.size)
+    }
+
+    @MainActor
     func testBatchPasteAndRollbackState() throws {
         var library = Library()
         var second = Project(file: "Amalfi.png")

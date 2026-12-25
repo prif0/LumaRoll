@@ -1,6 +1,38 @@
 import CoreImage
 import Vision
 
+extension PreviewEngine {
+    static func levelAngle(_ transform: CGAffineTransform) -> Double? {
+        let inverse = transform.inverted()
+        let degrees = atan2(inverse.b, inverse.a) * 180 / .pi
+        guard degrees.isFinite && abs(degrees) <= 25 else { return nil }
+        return (degrees * 10).rounded() / 10
+    }
+
+    func horizon(_ input: CIImage, crop: Crop) throws -> Double? {
+        var neutral = crop
+        neutral.angle = 0
+        let frame = RenderPlan(edit: Edit(crop: neutral), input: input.extent.size).crop(input)
+        let request = VNDetectHorizonRequest()
+        let handler = VNImageRequestHandler(cgImage: try Images.bitmap(frame), options: [:])
+        try handler.perform([request])
+        guard let result = request.results?.first, result.confidence > 0.45 else { return nil }
+        return Self.levelAngle(result.transform)
+    }
+}
+
+extension Studio {
+    func level() async {
+        guard let source, let project = current else { return }
+        pausePlayback()
+        let proposed = try? await PreviewEngine.shared.horizon(source, crop: project.edit.crop)
+        guard current?.id == project.id, edit.crop == project.edit.crop else { return }
+        guard let proposed else { flash("No clear horizon · use Angle"); return }
+        change { $0.crop.angle = proposed }
+        flash(proposed == 0 ? "Already level" : "Horizon leveled")
+    }
+}
+
 struct SceneReading: Codable, Equatable {
     enum Focus: String, Codable { case face, attention, center }
     let focus: Focus
@@ -115,6 +147,8 @@ extension Edit {
         var result = self
         result.autoTone = nil
         let look = Look.named(self.look)
+        let intensity = ColorLab.clamp((auto.amount ?? 100) / 100)
+        if intensity == 0 { return result }
         let strength = amount / 100
         let scene = meter.scene
         let bias = (look.light + 0.42 * look.lift + 0.12 * look.warmth) * strength
@@ -128,7 +162,7 @@ extension Edit {
         let base = min(26, max(-20, delta * 84))
         let ev = base + light * 20 + rescue * (42 - 72 * white)
         func adjust(_ dial: Dial, _ value: Double) {
-            if !manual.dials.contains(dial) { result[dial] = self[dial] + value.rounded() }
+            if !manual.dials.contains(dial) { result[dial] = self[dial] + (value * intensity).rounded() }
         }
         adjust(.exposure, ev)
         adjust(.shadows, min(48, dark * 24 + rescue * 24) + light * 11 - punch * 11)
@@ -153,9 +187,9 @@ extension Edit {
                 let boost = skin ? -5 : chroma + punch * 8 + (sky ? 9 : 2)
                 let lift = skin ? 6 : (sky ? -6 : min(6, max(-5, delta * 18)) + 2)
                 let shift: Double = sky ? -6 : (c == .green ? -5 : 0)
-                hsl.hue = min(100, max(-100, hsl.hue + shift))
-                hsl.saturation = min(100, max(-100, hsl.saturation + boost.rounded()))
-                hsl.lightness = min(100, max(-100, hsl.lightness + lift.rounded()))
+                hsl.hue = min(100, max(-100, hsl.hue + (shift * intensity).rounded()))
+                hsl.saturation = min(100, max(-100, hsl.saturation + (boost * intensity).rounded()))
+                hsl.lightness = min(100, max(-100, hsl.lightness + (lift * intensity).rounded()))
                 result[c] = hsl
             }
         }

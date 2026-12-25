@@ -54,6 +54,8 @@ struct ColorMix: Identifiable {
 
     func apply(to edit: inout Edit) {
         // Switching season replaces the mix. Color accents can be combined.
+        if !single { edit.isolate = nil }
+        if edit.colorMix == 0 { edit.colorMix = nil }
         for c in Channel.allCases where !single || c == focus { edit[c] = adjustments[c] ?? HSL() }
     }
 

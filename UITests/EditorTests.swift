@@ -210,6 +210,38 @@ final class EditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["restore-focus"].exists)
     }
 
+    func testMixComparisonAndSavedVersions() {
+        hit("auto")
+        hit("auto-amount")
+        let mix = app.sliders["slider-Auto"]
+        XCTAssertTrue(mix.waitForExistence(timeout: 6))
+        mix.adjust(toNormalizedSliderPosition: 0.52)
+        hit("auto-done")
+        hit("tool-HSL")
+        hit("mix-Fall")
+        hit("hsl-Mix")
+        let strength = app.sliders["slider-HSL mix"]
+        XCTAssertTrue(strength.waitForExistence(timeout: 6))
+        strength.adjust(toNormalizedSliderPosition: 0.64)
+        hit("tool-Adjust")
+        hit("quick-fixes")
+        hit("Crisp detail")
+        XCTAssertTrue(app.sliders["slider-Clarity"].waitForExistence(timeout: 6))
+        hit("more")
+        hit("Split view")
+        let divider = app.sliders["compare-slider"]
+        XCTAssertTrue(divider.waitForExistence(timeout: 12))
+        divider.adjust(toNormalizedSliderPosition: 0.43)
+        capture("18-Split")
+        hit("exit-split")
+        hit("more")
+        hit("Versions")
+        hit("save-version")
+        XCTAssertFalse(app.buttons["save-version"].isEnabled)
+        capture("19-Versions")
+        hit("exit-versions")
+    }
+
     func testPlannerBatchAndRecipe() {
         hit("save-look")
         let field = app.alerts.textFields.firstMatch

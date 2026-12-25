@@ -247,6 +247,60 @@ final class PhotoGradeTests: XCTestCase {
         }
     }
 
+    func testStrengthWhiteBalanceAndLeveling() throws {
+        let sample = try Images.load(photo("rocket"), maxSide: 300)
+        let meter = PhotoMeter.analyze(sample)
+        var edit = Edit(autoTone: AutoTone())
+        let full = edit.resolved(using: meter)
+        edit.autoTone?.amount = 50
+        let half = edit.resolved(using: meter)
+        XCTAssertEqual(half[.exposure] * 2, full[.exposure], accuracy: 1)
+        edit.autoTone?.amount = 0
+        XCTAssertEqual(edit.resolved(using: meter), Edit())
+        edit[.contrast] = 25
+        XCTAssertEqual(edit.resolved(using: meter)[.contrast], 25)
+        let amber = try XCTUnwrap(WhiteBalance.correction(SIMD3(0.65,0.53,0.47)))
+        XCTAssertLessThan(amber.warmth, 0)
+        let green = try XCTUnwrap(WhiteBalance.correction(SIMD3(0.5,0.64,0.5)))
+        XCTAssertGreaterThan(green.tint, 0)
+        XCTAssertNil(WhiteBalance.correction(SIMD3(1,1,1)))
+        XCTAssertNil(WhiteBalance.correction(SIMD3(0.9,0.2,0.2)))
+        XCTAssertEqual(PreviewEngine.levelAngle(CGAffineTransform(rotationAngle: .pi/18)), -10)
+        XCTAssertNil(PreviewEngine.levelAngle(CGAffineTransform(rotationAngle: .pi/3)))
+    }
+
+    func testSelectiveColorAndQuickFixes() throws {
+        let red = SIMD3<Double>(0.98,0.1,0.15)
+        let blue = SIMD3<Double>(0.1,0.3,0.87)
+        let neutralized = ColorLab.selective(blue, [], isolate: .red)
+        XCTAssertEqual(neutralized.x, neutralized.y, accuracy: 0.001)
+        XCTAssertEqual(neutralized.z, neutralized.y, accuracy: 0.001)
+        XCTAssertEqual(ColorLab.selective(red, [], isolate: .red).x, red.x, accuracy: 0.001)
+        let scene = try Images.load(XCTUnwrap(Bundle.main.url(forResource: "Amalfi", withExtension: "png")), maxSide: 410)
+        let meter = PhotoMeter.analyze(scene)
+        var edit = Edit()
+        edit.isolate = .red
+        let isolated = try render(scene, meter, edit)
+        edit.colorMix = 50
+        let half = try render(scene, meter, edit)
+        XCTAssertLessThan(PhotoMeter.read(isolated).chroma, PhotoMeter.read(half).chroma)
+        XCTAssertLessThan(PhotoMeter.read(half).chroma, meter.chroma)
+        edit.colorMix = 0
+        XCTAssertNil(ColorLab.cube(edit))
+        try attach([scene, half, isolated], names: ["Original", "Red · 50%", "Red · 100%"], columns: 3, title: "Mix-Red")
+        let portrait = try Images.load(photo("astronaut"), maxSide: 410)
+        let reading = PhotoMeter.analyze(portrait)
+        var photos = [portrait], labels = ["Original"]
+        for fix in QuickFix.allCases {
+            let next = fix.applying(to: Edit(), meter: reading)
+            XCTAssertNotEqual(next[fix.dial], 0)
+            XCTAssertEqual(fix.applying(to: next, meter: reading), next)
+            photos.append(try render(portrait, reading, next))
+            labels.append(fix.rawValue)
+        }
+        try attach(photos, names: labels, columns: 3, title: "Quick-fixes")
+    }
+
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
         let pixels = [Double](repeating: 0.4, count: 72 * 72)
         XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)

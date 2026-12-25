@@ -116,14 +116,17 @@ enum ColorLab {
             return meter.map { AdaptiveGrade(mode, meter: $0, look: look, mix: mix) }
         }
         let italian = look.family == "Italia" && mix > 0
+        let scale = clamp((edit.colorMix ?? 100) / 100)
         let active = Channel.allCases.compactMap { c -> (Double, HSL)? in
-            guard let values = edit.channels[c] else { return nil }
-            return (c.center, values)
+            guard scale > 0, let values = edit.channels[c] else { return nil }
+            return (c.center, HSL(hue: values.hue * scale, saturation: values.saturation * scale,
+                                  lightness: values.lightness * scale))
         }
         let tone: [Dial] = [.highlights, .shadows, .whites, .blacks, .warmth, .tint, .fade]
         let knobs = tone.map { edit[$0] / 100 }
-        guard auto != nil || mix > 0 || !active.isEmpty || knobs.contains(where: { $0 != 0 }) else { return nil }
-        let key = "\(look.name)/\(mix)/\(knobs)/\(active)/\(String(describing: auto))" as NSString
+        let isolated = scale == 0 ? nil : edit.isolate
+        guard auto != nil || isolated != nil || mix > 0 || !active.isEmpty || knobs.contains(where: { $0 != 0 }) else { return nil }
+        let key = "\(look.name)/\(mix)/\(knobs)/\(active)/\(String(describing: auto))/\(isolated?.rawValue ?? "")/\(scale)" as NSString
         if let data = cache.object(forKey: key) { return data as Data }
         let n = dimension
         var samples = [Float]()
@@ -172,7 +175,7 @@ enum ColorLab {
                             rgb[k] += (rolled - v) * weight * 0.77
                         }
                     }
-                    if !active.isEmpty { rgb = selective(rgb, active) }
+                    if !active.isEmpty || isolated != nil { rgb = selective(rgb, active, isolate: isolated, mix: scale) }
                     samples.append(Float(clamp(rgb.x)))
                     samples.append(Float(clamp(rgb.y)))
                     samples.append(Float(clamp(rgb.z)))
@@ -187,7 +190,8 @@ enum ColorLab {
 
     static func clamp(_ value: Double) -> Double { max(0, min(1, value)) }
 
-    static func selective(_ color: SIMD3<Double>, _ adjustments: [(Double, HSL)]) -> SIMD3<Double> {
+    static func selective(_ color: SIMD3<Double>, _ adjustments: [(Double, HSL)],
+                          isolate: Channel? = nil, mix: Double = 1) -> SIMD3<Double> {
         let r = clamp(color.x), g = clamp(color.y), b = clamp(color.z)
         let high = max(r, g, b), low = min(r, g, b), delta = high - low
         guard delta > 0.00001 else { return color }
@@ -221,6 +225,13 @@ enum ColorLab {
         case 4: rgb = SIMD3(x, 0, c)
         default: rgb = SIMD3(c, 0, x)
         }
-        return rgb + SIMD3(repeating: ll - c / 2)
+        let output = rgb + SIMD3(repeating: ll - c / 2)
+        guard let isolate else { return output }
+        let d = abs(h - isolate.center)
+        let distance = min(d, 360 - d)
+        let ramp = clamp((distance - 14) / (isolate.center <= 60 ? 19 : 32))
+        let gray = output.x * 0.213 + output.y * 0.715 + output.z * 0.072
+        let weight = ramp * ramp * (3 - 2 * ramp) * mix
+        return output + (SIMD3(repeating: gray) - output) * weight
     }
 }

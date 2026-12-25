@@ -261,6 +261,13 @@ struct RollView: View {
         HStack {
             IconButton("Remove selected", "trash") { confirmDelete = true }
             Spacer()
+            Menu {
+                Button("Auto balance") { applyAuto(false) }
+                Button("Recover low light") { applyAuto(true) }
+            } label: {
+                Image(systemName: "wand.and.stars").frame(width: 44, height: 44)
+            }.accessibilityLabel("Auto for selected items").accessibilityIdentifier("batch-auto")
+            Spacer()
             if selected.count == 1 {
                 Button("Copy") {
                     studio.clipboard = batchItems.first?.edit
@@ -275,6 +282,13 @@ struct RollView: View {
             Spacer()
             Button("Export") { batch = true }.frame(minHeight: 44).accessibilityIdentifier("batch-export")
         }.disabled(selected.isEmpty).padding(.horizontal, 17).padding(.vertical, 6)
+            .dynamicTypeSize(...DynamicTypeSize.large)
+    }
+
+    private func applyAuto(_ lowLight: Bool) {
+        studio.batchAuto(selected, lowLight: lowLight)
+        selected.removeAll()
+        selecting = false
     }
 }
 
@@ -289,6 +303,7 @@ struct ExportView: View {
     let all: [Project]
     let store: MediaStore
     @State private var format = PhotoFormat.jpeg
+    @State private var photoSize = PhotoSize.full
     @State private var task: Task<Void, Never>?
     @State private var progress = ""
     @State private var failure: String?
@@ -319,7 +334,17 @@ struct ExportView: View {
                         }.pickerStyle(.segmented).disabled(task != nil)
                     }
                     VStack(spacing: 5) {
-                        if hasImages { Text("Full crop resolution · \(format == .jpeg ? "98% JPEG" : "Lossless PNG")") }
+                        if hasImages {
+                            Menu {
+                                Picker("Longest photo edge", selection: $photoSize) {
+                                    ForEach(PhotoSize.allCases, id: \.self) { size in Text(size.rawValue).tag(size) }
+                                }
+                            } label: {
+                                Label("\(photoSize.rawValue) · \(format == .jpeg ? "98% JPEG" : "Lossless PNG")",
+                                      systemImage: "arrow.up.left.and.arrow.down.right")
+                                    .foregroundStyle(Palette.gold).frame(minHeight: 44)
+                            }.accessibilityIdentifier("photo-size").disabled(task != nil)
+                        }
                         if hasVideos { Text("MP4 video · Up to 4K") }
                         Text("No watermark. Originals stay unchanged.")
                     }.font(.footnote).foregroundStyle(Palette.muted)
@@ -379,7 +404,8 @@ struct ExportView: View {
                 for (index, project) in items.enumerated() {
                     try Task.checkCancellation()
                     progress = "Rendering \(index + 1) of \(items.count)"
-                    let result = try await store.export(project, all: all, to: destination, format: format, index: index + 1)
+                    let result = try await store.export(project, all: all, to: destination, format: format,
+                                                        index: index + 1, photoSize: photoSize)
                     files.append(result)
                 }
                 try Task.checkCancellation()

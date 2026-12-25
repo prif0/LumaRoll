@@ -137,6 +137,7 @@ struct Editor: View {
     @State private var showText = false
     @State private var showDesign = false
     @State private var showClips = false
+    @State private var review: ReviewPage?
 
     var body: some View {
         GeometryReader { geometry in
@@ -195,6 +196,10 @@ struct Editor: View {
         .sheet(isPresented: $showText) { CaptionView(design: studio.edit.design) }
         .sheet(isPresented: $showDesign) { DesignOptions() }
         .sheet(isPresented: $showClips) { TrimView() }
+        .sheet(item: $review) { page in
+            if page == .compare { SplitReview() }
+            else { VersionList().modifier(StudioMessages()) }
+        }
         .alert("Save look", isPresented: $savingLook) {
             TextField("Look name", text: $lookTitle)
             Button("Cancel", role: .cancel) { lookTitle = "" }
@@ -263,6 +268,15 @@ struct Editor: View {
                 showingOriginal.toggle()
             }.accessibilityIdentifier("compare")
             Menu {
+                Button("Split view", systemImage: "rectangle.split.2x1") {
+                    studio.pausePlayback()
+                    review = .compare
+                }
+                Button("Versions", systemImage: "clock.arrow.circlepath") {
+                    studio.pausePlayback()
+                    review = .versions
+                }
+                Divider()
                 Button("Save look", systemImage: "bookmark") { savingLook = true }
                 Button("Copy edits", systemImage: "doc.on.doc") { studio.clipboard = studio.edit; studio.flash("Edits copied") }
                 if let copy = studio.clipboard {

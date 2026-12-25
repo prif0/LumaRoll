@@ -15,6 +15,12 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
 - Browse 32 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
 - Tap the heart beside **Intensity** to pin a look in **Favorites**. Tap it again to remove it.
+- In **Auto**, tap the percentage to adjust the automatic corrections together. Manual overrides stay in place.
+- Open **Adjust → Quick fixes** for eight editable recipes or choose **Pick white balance** and tap a neutral area. The eyedropper ignores clipped or strongly colored samples.
+- In **HSL**, use **Mix** to fade all color edits. The menu next to the channel name can keep just that color and fade the rest toward black and white. Choose **Restore all colors** to remove the isolation.
+- In **Crop**, the level icon asks Vision to estimate a horizon. Inspect the Angle slider and change it if needed.
+- Tap **… → Split view** to slide between matching crops. **… → Versions** saves and restores variations for one project. Swipe a version to delete it. Selecting multiple items and tapping the wand applies Auto to each image and saves the previous edits in Versions.
+- In **Export**, tap the resolution to keep the cropped photo at full size or limit the long edge to 2048 or 1080 pixels. Small photos keep their size.
 - In **HSL**, tap the eyedropper and then a color in the preview to select the nearest band. If you hit gray, tap a more colorful spot.
 - To move local lighting, use **Adjust → Subject → Place light** on a clean canvas. Tap the photo and set the strength. **Recenter** returns to automatic placement. The point follows cropping and rotation.
 - Tap **Auto** in Looks. Pick **Darker**, **Balanced** or **Lighter**, then **Soft**, **Natural** or **Bold**. Try **Low light** on an underexposed image. After **Done**, fine-tune any slider under Adjust or HSL. Auto keeps manual overrides, even zero. **Off** keeps your changes and the preset. Opening Auto on an older 1.2 edit switches it to editable controls.

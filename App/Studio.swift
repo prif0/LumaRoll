@@ -402,6 +402,38 @@ final class Studio: ObservableObject {
         next.recipes.removeAll { $0.id == id }
         commit(next)
     }
+    func saveVersion() {
+        guard let project = current, let i = library.projects.firstIndex(where: { $0.id == project.id }) else { return }
+        var next = library
+        next.projects[i].bookmarkEdit()
+        if commit(next) { flash("Saved in Versions") }
+    }
+
+    func removeVersion(_ version: UUID) {
+        guard let id = current?.id, let i = library.projects.firstIndex(where: { $0.id == id }) else { return }
+        var next = library
+        next.projects[i].versions?.removeAll { $0.id == version }
+        commit(next)
+    }
+
+    func batchAuto(_ ids: Set<UUID>, lowLight: Bool) {
+        var next = library
+        let old = edit
+        for i in next.projects.indices where ids.contains(next.projects[i].id) {
+            var project = next.projects[i]
+            var tone = project.edit.autoTone ?? AutoTone()
+            if tone.manual == nil { tone.manual = AutoTone.Manual() }
+            tone.lowLight = lowLight ? true : nil
+            guard tone != project.edit.autoTone else { continue }
+            project.bookmarkEdit()
+            project.edit.autoTone = tone
+            next.projects[i] = project
+        }
+        guard commit(next) else { return }
+        if edit != old { history.record(old, edit); render() }
+        flash("Auto applied · prior edits in Versions")
+    }
+
     func paste(_ ids: Set<UUID>, exact: Bool = false) {
         guard let clipboard else { return }
         var next = library

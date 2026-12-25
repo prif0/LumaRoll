@@ -230,6 +230,8 @@ struct Edit: Codable, Equatable {
     var motion = Motion()
     var autoTone: AutoTone?
     var lightPoint: CGPoint?
+    var colorMix: Double?
+    var isolate: Channel?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }
@@ -253,8 +255,16 @@ struct Edit: Codable, Equatable {
         copy.values = source.values
         copy.channels = source.channels
         copy.autoTone = source.autoTone
+        copy.colorMix = source.colorMix
+        copy.isolate = source.isolate
         return copy
     }
+}
+
+struct EditVersion: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var created = Date()
+    var edit: Edit
 }
 
 struct Project: Identifiable, Codable, Equatable {
@@ -264,6 +274,11 @@ struct Project: Identifiable, Codable, Equatable {
     var edit = Edit()
     var created = Date()
     var meter: PhotoMeter?
+    var versions: [EditVersion]?
+    mutating func bookmarkEdit() {
+        guard versions?.first?.edit != edit else { return }
+        versions = [EditVersion(edit: edit)] + (versions ?? [])
+    }
     var sample: Bool { file == "Amalfi.png" }
     var name: String {
         if sample { return "Amalfi" }

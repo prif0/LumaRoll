@@ -11,6 +11,7 @@ struct AutoTone: Codable, Equatable {
     var light: Light = .balanced
     var character: Character = .natural
     var lowLight: Bool?
+    var amount: Double?
     struct Manual: Codable, Equatable {
         var dials = Set<Dial>()
         var colors = Set<Channel>()

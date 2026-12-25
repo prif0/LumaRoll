@@ -33,6 +33,20 @@ enum PhotoFormat: String, CaseIterable, Identifiable {
     var fileExtension: String { self == .jpeg ? "jpg" : "png" }
 }
 
+enum PhotoSize: String, CaseIterable {
+    case full = "Full resolution", large = "2048 px", small = "1080 px"
+    func apply(_ image: CIImage) -> CIImage {
+        let width = image.extent.width, height = image.extent.height
+        guard self != .full else { return image }
+        let scale = (self == .large ? 2048.0 : 1080.0) / max(width, height)
+        guard scale < 1 else { return image }
+        let box = CGRect(x: 0, y: 0, width: max(1, (width * scale).rounded()),
+                         height: max(1, (height * scale).rounded()))
+        return image.clampedToExtent().applyingFilter("CILanczosScaleTransform",
+            parameters: [kCIInputScaleKey: scale, "inputAspectRatio": 1]).cropped(to: box)
+    }
+}
+
 struct MediaStore {
     let root: URL
     let sampleURL: URL?
@@ -132,7 +146,7 @@ struct MediaStore {
     }
 
     func export(_ project: Project, all: [Project], to folder: URL, format: PhotoFormat,
-                index: Int = 1) async throws -> URL {
+                index: Int = 1, photoSize: PhotoSize = .full) async throws -> URL {
         var project = project
         if project.edit.needsMeter { project.meter = try await meter(for: project) }
         let sourceURL = try url(project)
@@ -151,7 +165,7 @@ struct MediaStore {
                                       companions: extras, meter: project.meter)
                 // Re-encoding must not carry camera IDs, original GPS or EXIF orientation
                 // into a shared file. Orientation has already been applied to the pixels.
-                let image = plan.render(source).settingProperties([:])
+                let image = photoSize.apply(plan.render(source)).settingProperties([:])
                 try Task.checkCancellation()
                 switch format {
                 case .jpeg:

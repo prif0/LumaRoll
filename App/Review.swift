@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ReviewPage: String, Identifiable {
-    case compare, versions
+    case compare, versions, detail
     var id: String { rawValue }
 }
 

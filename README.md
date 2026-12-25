@@ -14,6 +14,8 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
 - Browse 32 **Looks** starting with Riviera, Roma and Apricot. Older saved edits still render with their original profiles.
+- **Looks → Picks** recommends six of those looks based on the subject, lighting and colors. Each starts at a suggested intensity. Use All if you prefer to begin at 100%.
+- Choose **… → Inspect detail** to zoom, pan and check the preview histogram. Tap **Warnings** to mark near-black pixels in blue and near-white pixels in red. These markers are only on the inspection screen. Percentages refer to the preview, so fine detail may differ in a full-size export.
 - Tap the heart beside **Intensity** to pin a look in **Favorites**. Tap it again to remove it.
 - In **Auto**, tap the percentage to adjust the automatic corrections together. Manual overrides stay in place.
 - Open **Adjust → Quick fixes** for eight editable recipes or choose **Pick white balance** and tap a neutral area. The eyedropper ignores clipped or strongly colored samples.

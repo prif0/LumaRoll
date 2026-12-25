@@ -42,9 +42,9 @@ enum QuickFix: String, CaseIterable {
             return [.subject: max(12, min(54, 92 * (0.60 - subject))), .shadows: 10, .highlights: -14]
         case .shade: return [.shadows: min(52, 21 + 45 * shadows), .blacks: -6]
         case .sun: return [.highlights: -max(16, 92 * (high - 0.57)), .whites: -5]
-        case .crisp: return [.clarity: 21, .sharpen: 20, .vibrance: 6]
+        case .crisp: return [.clarity: 9, .sharpen: 11, .vibrance: 6]
         case .portrait: return [.shadows: 14, .highlights: -9, .sharpen: 6, .warmth: 5, .saturation: -4]
-        case .haze: return [.contrast: 6, .blacks: -12, .clarity: 25, .vibrance: 9, .brightness: 4]
+        case .haze: return [.contrast: 5, .blacks: -9, .clarity: 12, .vibrance: 8, .brightness: 4]
         case .glow: return [.warmth: 23, .tint: 3, .shadows: 7, .vibrance: 9]
         case .cool: return [.warmth: -17, .tint: 2, .highlights: -7]
         }

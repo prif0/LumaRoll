@@ -100,7 +100,8 @@ struct LooksPanel: View {
     @State private var family = "All"
     @State private var autoOpen = false
     private var filters: [Look] {
-        [.neutral] + Look.all.filter {
+        if family == "Picks" { return [.neutral] + LookPicks(studio.current?.meter).looks }
+        return [.neutral] + Look.all.filter {
             family == "All" || $0.family == family || (family == "Favorites" && studio.favorite($0.name))
         }
     }
@@ -143,7 +144,10 @@ struct LooksPanel: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 13) {
                         ForEach(Look.families, id: \.self) { name in
-                            TabText(name, family == name) { family = name }
+                            TabText(name, family == name) {
+                                family = name
+                                if name == "Picks" { studio.flash(LookPicks(studio.current?.meter).title) }
+                            }
                                 .accessibilityIdentifier("family-\(name)")
                         }
                     }.padding(.horizontal, 12)
@@ -179,7 +183,7 @@ struct LooksPanel: View {
                                        selected: studio.edit.look == look.name) {
                                     studio.change {
                                         $0.look = look.name
-                                        $0.amount = 100
+                                        $0.amount = intensity(for: look)
                                         if look == .neutral { $0.autoTone = nil }
                                     }
                                 }.accessibilityIdentifier("look-\(look.name)")
@@ -212,10 +216,15 @@ struct LooksPanel: View {
         }
     }
 
+    private func intensity(for look: Look) -> Double {
+        if family == "Picks", look != .neutral { return LookPicks(studio.current?.meter).amount(look) }
+        return 100
+    }
+
     private func previewStyle(_ look: Look) -> Edit {
         var preview = Edit().applyingStyle(studio.edit)
         preview.look = look.name
-        preview.amount = 100
+        preview.amount = intensity(for: look)
         if look == .neutral { preview.autoTone = nil }
         return preview
     }

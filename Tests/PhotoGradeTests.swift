@@ -301,6 +301,49 @@ final class PhotoGradeTests: XCTestCase {
         try attach(photos, names: labels, columns: 3, title: "Quick-fixes")
     }
 
+    func testLookSuggestionsOnPhotographs() throws {
+        var sheets = [CIImage](), labels = [String]()
+        var first = Set<String>()
+        for name in names {
+            let src = try Images.load(photo(name), maxSide: 380)
+            let meter = PhotoMeter.analyze(src)
+            let picks = LookPicks(meter)
+            XCTAssertEqual(Set(picks.looks.map(\.name)).count, 6)
+            XCTAssertTrue(picks.looks.allSatisfy { Look.all.contains($0) })
+            if meter.scene?.focus == .face { XCTAssertEqual(picks.looks.first?.name, "Apricot") }
+            first.insert(try XCTUnwrap(picks.looks.first).name)
+            sheets.append(src)
+            labels.append("Original")
+            for look in picks.looks.prefix(2) {
+                let amount = picks.amount(look)
+                XCTAssertTrue((42...87).contains(amount))
+                let edit = Edit(look: look.name, amount: amount)
+                sheets.append(try render(src, meter, edit))
+                labels.append("\(look.name) · \(Int(amount))%")
+            }
+        }
+        XCTAssertGreaterThanOrEqual(first.count, 2)
+        try attach(sheets, names: labels, columns: 3, title: "Picks-photographs")
+    }
+
+    func testPreviewLevelsAndWarnings() throws {
+        let area = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let base = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: area)
+        let dark = CIImage(color: .black).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 20))
+        let light = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 75, width: 100, height: 25))
+        let original = try Images.bitmap(dark.composited(over: light.composited(over: base)))
+        let subject = try PreviewLevels(original)
+        XCTAssertEqual(subject.count, 10000)
+        XCTAssertEqual(subject.shadows, 2000)
+        XCTAssertEqual(subject.highlights, 2500)
+        XCTAssertEqual(subject.bins.reduce(0,+), 10000)
+        let low = CGPoint(x: 0.5, y: 0.10), high = CGPoint(x: 0.5, y: 0.90)
+        XCTAssertNil(Channel.sample(original, at: low))
+        XCTAssertNil(Channel.sample(original, at: high))
+        XCTAssertEqual(Channel.sample(subject.warning, at: low), .blue)
+        XCTAssertEqual(Channel.sample(subject.warning, at: high), .red)
+    }
+
     func testRegionalMeterAndSubjectLightUseImageCoordinates() throws {
         let pixels = [Double](repeating: 0.4, count: 72 * 72)
         XCTAssertEqual(SceneReading.refine(SceneReading.middle, luminance: pixels, side: 72), SceneReading.middle)

@@ -198,6 +198,7 @@ struct Editor: View {
         .sheet(isPresented: $showClips) { TrimView() }
         .sheet(item: $review) { page in
             if page == .compare { SplitReview() }
+            else if page == .detail { DetailReview() }
             else { VersionList().modifier(StudioMessages()) }
         }
         .alert("Save look", isPresented: $savingLook) {
@@ -275,6 +276,10 @@ struct Editor: View {
                 Button("Versions", systemImage: "clock.arrow.circlepath") {
                     studio.pausePlayback()
                     review = .versions
+                }
+                Button("Inspect detail", systemImage: "magnifyingglass") {
+                    studio.pausePlayback()
+                    review = .detail
                 }
                 Divider()
                 Button("Save look", systemImage: "bookmark") { savingLook = true }

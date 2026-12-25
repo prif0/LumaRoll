@@ -242,6 +242,23 @@ final class EditorTests: XCTestCase {
         hit("exit-versions")
     }
 
+    func testPicksAndDetailInspection() {
+        hit("family-Picks")
+        XCTAssertTrue(app.buttons["look-Lido"].waitForExistence(timeout: 5) || app.buttons["look-Riviera"].exists)
+        capture("20-Picks")
+        hit("more")
+        hit("Inspect detail")
+        XCTAssertTrue(app.buttons["zoom-2"].waitForExistence(timeout: 14))
+        hit("zoom-2")
+        hit("range-warning")
+        XCTAssertTrue(app.buttons["range-warning"].isSelected)
+        XCTAssertTrue(app.buttons["zoom-2"].isSelected)
+        capture("21-Inspect")
+        hit("zoom-1")
+        hit("exit-detail")
+        XCTAssertTrue(app.buttons["export"].waitForExistence(timeout: 5))
+    }
+
     func testPlannerBatchAndRecipe() {
         hit("save-look")
         let field = app.alerts.textFields.firstMatch

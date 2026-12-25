@@ -30,6 +30,19 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
+    func testSystemPhotoPickerPresentation() {
+        hit("import")
+        let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Cancel","Close","Add"])).firstMatch
+        let ready = close.waitForExistence(timeout: 12)
+        let tree = XCTAttachment(string: String(app.debugDescription.prefix(35000)))
+        tree.name = "Picker accessibility"
+        tree.lifetime = .keepAlways
+        add(tree)
+        capture("06-Import")
+        XCTAssertTrue(ready || app.collectionViews.firstMatch.exists || app.sheets.firstMatch.exists,
+                      "The system media browser must open")
+    }
+
     func testEditingFlow() {
         hit("look-Muse")
         waitUntilEnabled(app.buttons["undo"])
@@ -56,6 +69,7 @@ final class EditorTests: XCTestCase {
         hit("tool-Crop")
         hit("crop-1:1")
         hit("rotate")
+        hit("undo")
         capture("03-Crop")
         hit("tool-Studio")
         hit("template-Instant")

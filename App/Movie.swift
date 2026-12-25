@@ -34,14 +34,13 @@ private final class MovieInstruction: NSObject, AVVideoCompositionInstructionPro
     let enablePostProcessing = false
     let containsTweening = true
     let passthroughTrackID: CMPersistentTrackID = kCMPersistentTrackID_Invalid
-    let requiredSourceTrackIDs: [NSValue]?
+    var requiredSourceTrackIDs: [NSValue]? { [NSNumber(value: sourceID)] }
     let sourceID: CMPersistentTrackID
     let transform: CGAffineTransform
     let plan: RenderPlan
 
     init(track: CMPersistentTrackID, duration: CMTime, transform: CGAffineTransform, plan: RenderPlan) {
         sourceID = track
-        requiredSourceTrackIDs = [NSNumber(value: track)]
         timeRange = CMTimeRange(start: .zero, duration: duration)
         self.transform = transform
         self.plan = plan
@@ -55,11 +54,11 @@ final class MovieCompositor: NSObject, AVVideoCompositing {
     private var epoch = 0
     private var generation: Int { lock.withLock { epoch } }
 
-    var sourcePixelBufferAttributes: [String: Any]? {
+    var sourcePixelBufferAttributes: [String: any Sendable]? {
         [kCVPixelBufferPixelFormatTypeKey as String: [kCVPixelFormatType_32BGRA],
          kCVPixelBufferMetalCompatibilityKey as String: true]
     }
-    var requiredPixelBufferAttributesForRenderContext: [String: Any] {
+    var requiredPixelBufferAttributesForRenderContext: [String: any Sendable] {
         [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
          kCVPixelBufferMetalCompatibilityKey as String: true]
     }
@@ -157,15 +156,27 @@ struct Movie {
         session.videoComposition = composition
         session.audioTimePitchAlgorithm = .timeDomain
         session.shouldOptimizeForNetworkUse = true
+        if #available(iOS 18.0, *) {
+            try await session.export(to: url, as: .mp4)
+            return
+        }
         session.outputURL = url
         session.outputFileType = .mp4
+        let cancellation = LegacyCancellation(session: session)
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             await session.export()
             if session.status == .cancelled { throw CancellationError() }
             guard session.status == .completed else { throw session.error ?? StudioError.output }
         } onCancel: {
-            session.cancelExport()
+            cancellation.cancel()
         }
     }
+}
+
+// On iOS 17 the cancellation handler may run on any executor. Only expose AVFoundation's
+// asynchronous cancellation entry point across that boundary, never session configuration.
+private struct LegacyCancellation: @unchecked Sendable {
+    let session: AVAssetExportSession
+    func cancel() { session.cancelExport() }
 }

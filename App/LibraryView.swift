@@ -3,6 +3,7 @@ import SwiftUI
 struct ProjectTile: View {
     @EnvironmentObject var studio: Studio
     let item: Project
+    var exportPreview = false
     @State private var bitmap: CGImage?
     @State private var failed = false
     var body: some View {
@@ -10,7 +11,8 @@ struct ProjectTile: View {
             ZStack {
                 Palette.tile
                 if let bitmap {
-                    Image(decorative: bitmap, scale: 1).resizable().scaledToFill()
+                    Image(decorative: bitmap, scale: 1).resizable()
+                        .aspectRatio(contentMode: exportPreview ? .fit : .fill)
                         .frame(width: geometry.size.width, height: geometry.size.height)
                 } else if failed {
                     Image(systemName: "exclamationmark.triangle")
@@ -18,7 +20,7 @@ struct ProjectTile: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height).clipped()
             .overlay(alignment: .bottomLeading) {
-                if item.isVideo || item.sample {
+                if !exportPreview && (item.isVideo || item.sample) {
                     Group {
                         if item.isVideo { Image(systemName: "play.fill") } else { Text("Sample") }
                     }.font(.caption2.weight(.semibold)).foregroundStyle(.white)
@@ -252,7 +254,7 @@ struct ExportView: View {
             ScrollView {
                 VStack(spacing: 21) {
                     if let first = items.first {
-                        ProjectTile(item: first).frame(width: 124, height: 132)
+                        ProjectTile(item: first, exportPreview: true).frame(width: 146, height: 156)
                             .clipShape(RoundedRectangle(cornerRadius: 5))
                             .overlay(alignment: .bottomTrailing) {
                                 if items.count > 1 {

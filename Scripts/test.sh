@@ -20,6 +20,8 @@ PY
 )
 echo "Simulator $device"
 xcrun simctl boot "$device" || true
+xcrun simctl bootstatus "$device" -b > reports/boot.log
+xcrun simctl addmedia "$device" Tests/Portrait.mp4 App/Amalfi.png
 xcodebuild -project LumaRoll.xcodeproj -scheme LumaRoll -configuration Debug \
   -destination "platform=iOS Simulator,id=$device" -derivedDataPath build/DerivedData \
   -parallel-testing-enabled NO -resultBundlePath build/Checks.xcresult \

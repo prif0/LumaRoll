@@ -20,7 +20,7 @@ def verify(path):
         assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
         assert "NSPhotoLibraryAddUsageDescription" in info
         assert info["MinimumOSVersion"] == "17.0"
-        assert info["UIDeviceFamily"] == [1]
+        assert info["UIDeviceFamily"] == [1], f'Unexpected device family {info["UIDeviceFamily"]}'
         assert prefix + "Assets.car" in names
         assert prefix + "Amalfi.png" in names
         assert prefix + "PrivacyInfo.xcprivacy" in names

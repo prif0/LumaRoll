@@ -1,0 +1,42 @@
+# LumaRoll
+
+A free iPhone photo and video editor. All tools run locally. There are no ads, accounts, subscriptions, watermarks or analytics. The sample image, icon, interface and color recipes were created for this project. This is an independent app.
+
+## Install
+
+Download the **LumaRoll-unsigned** artifact from a successful [Actions run](https://github.com/prif0/LumaRoll/actions), then extract the ZIP. The IPA is built for a physical arm64 iPhone running iOS 17 or newer.
+
+Sign the IPA locally with your preferred tool, such as [Sideloadly](https://sideloadly.io/) or [AltStore Classic](https://altstore.io/). With Sideloadly on Windows, connect the iPhone, select it, drop in LumaRoll.ipa and start signing. Follow the prompts on your own devices. Enable Developer Mode on iPhone if prompted. Never commit your Apple credentials or signing files.
+
+[Free Apple provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account) expires after seven days. Refresh the app before expiry. Keep your signing identity and bundle ID consistent for updates. Deleting the app removes its local project library, so save important exports to Photos or Files first.
+
+## Edit
+
+- Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
+- Browse 48 original **Looks** and adjust intensity. The bookmark saves a reusable combination of color, adjustments and effects. Find saved looks at the end of the category strip.
+- **Adjust** offers 16 controls. **HSL** edits eight color bands. **Effects** includes grain, dust, light leaks, shadows, scratches and more. Tap a slider’s number to restore its default.
+- Under **Crop**, choose an aspect ratio and drag or pinch the image. The angle, zoom and position sliders give precise alternatives.
+- **Studio** offers 21 compositions including the clean canvas, photographic borders, titles and multi-panel prints. Choose frames, mat colors and editable type. Multi-photo layouts can draw from other original photos in the same roll or use detail crops.
+- On a clip, use the **Video** panel for trimming, speed, stop motion and mute. The tool strip scrolls horizontally. Playback and export use the same compositor.
+- Press and hold the image outside Crop to compare or tap the comparison button. Undo and redo apply to the current editing session. Edits are saved locally.
+- Use the grid, roll menu and **Feed planner** to arrange local grids. Long-press a project to copy edits. Select several and paste color and effects or all visual edits. Clip timing and sound settings stay with each destination. Batch replacement and project deletion have no global undo.
+- **Export** saves new files to Photos or the system share sheet. Choose JPEG at 98% quality or lossless PNG. Video is SDR MP4 with a maximum long edge of 3840 pixels. Photo size follows the source and crop. Text and texture layers use up to 3072 pixels on the long edge. This is a single-clip editor. Grids do not publish to social networks.
+
+Keyboard shortcuts on iPhone include Command-L for the library, Command-E for export, Command-Z for undo, Shift-Command-Z for redo and Space for playback. Buttons have accessibility labels and feed positions have non-drag actions.
+
+## Build
+
+The UI is SwiftUI with native iOS 26 glass on playback controls and a solid fallback. The rendering stack uses Core Image, Core Graphics, AVFoundation, ImageIO and PhotoKit. There are no external app runtime dependencies. The generated Xcode project uses [XcodeGen 2.49.1](https://github.com/yonaskolb/XcodeGen/releases/tag/2.49.1) under the MIT license. The generator is fetched only for builds and its checksum is verified.
+
+Run the workflow from the Actions tab or use a Mac with Xcode 26, an installed iPhone simulator, Python 3 and a fresh checkout.
+
+```sh
+bash Scripts/project.sh
+bash Scripts/test.sh
+bash Scripts/package.sh
+python3 Scripts/verify.py build/LumaRoll.ipa
+```
+
+The Actions workflow packages the device app only after simulator tests pass. It uploads the IPA and SHA-256 plus a separate test report with screenshots. The verification script checks the archive, arm64 Mach-O platform, executable permissions, assets, privacy manifest and absence of provisioning profiles, signatures or test media.
+
+The test clip is synthetic color bars with a silent AAC track and 90° display metadata. It contains no copyrighted music. The sample photo and app icon were made with image generation. Apple’s system fonts and symbols are loaded by the OS.

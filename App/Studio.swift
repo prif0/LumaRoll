@@ -4,6 +4,12 @@ import AVFoundation
 
 actor PreviewEngine {
     static let shared = PreviewEngine()
+    private let sources: NSCache<NSURL, CIImage> = {
+        let cache = NSCache<NSURL, CIImage>()
+        cache.totalCostLimit = 24 * 1024 * 1024
+        cache.countLimit = 40
+        return cache
+    }()
     func preview(_ source: CIImage, project: Project, store: MediaStore, projects: [Project], time: Double,
                  interactive: Bool = false) throws -> CGImage {
         try Task.checkCancellation()
@@ -29,7 +35,19 @@ actor PreviewEngine {
     }
     func thumbnail(_ project: Project, store: MediaStore, projects: [Project]) async throws -> CGImage {
         try Task.checkCancellation()
-        return try await store.thumbnail(project, all: projects)
+        guard !project.isVideo else { return try await store.thumbnail(project, all: projects) }
+        // Source files are immutable. Reuse their decoded pixels across profile
+        // changes and Before/After, without caching a stale rendered edit.
+        let url = (try store.url(project)) as NSURL
+        let input: CIImage
+        if let hit = sources.object(forKey: url) {
+            input = hit
+        } else {
+            input = try Images.load(url as URL, maxSide: 430)
+            sources.setObject(input, forKey: url, cost: Int(input.extent.width * input.extent.height) * 4)
+        }
+        try Task.checkCancellation()
+        return try await store.thumbnail(project, all: projects, decoded: input)
     }
     func bitmap(_ input: CIImage) throws -> CGImage { try Images.bitmap(input) }
 }
@@ -289,7 +307,7 @@ final class Studio: ObservableObject {
     }
 
     @discardableResult
-    private func commit(_ next: Library) -> Bool {
+    func commit(_ next: Library) -> Bool {
         guard !locked else { return false }
         do {
             try store.write(next)
@@ -447,45 +465,38 @@ final class Studio: ObservableObject {
             return adjusted
         }
     }
-    func batchChange(_ ids: Set<UUID>, _ change: (Edit) -> Edit) {
+    @discardableResult
+    func batchChange(_ ids: Set<UUID>, _ change: (Edit) -> Edit) -> Bool {
         var next = library
         let old = edit
-        for i in next.projects.indices where ids.contains(next.projects[i].id) {
-            var project = next.projects[i]
-            let newEdit = change(project.edit)
-            guard project.edit != newEdit else { continue }
-            project.bookmarkEdit()
-            project.edit = newEdit
-            next.projects[i] = project
+        // Mutate the roll array directly. Library.projects is a computed copy.
+        let ri = next.rollIndex
+        var changed = 0
+        for i in next.rolls[ri].projects.indices where ids.contains(next.rolls[ri].projects[i].id) {
+            let original = next.rolls[ri].projects[i].edit
+            let updated = change(original)
+            guard original != updated else { continue }
+            next.rolls[ri].projects[i].bookmarkEdit()
+            next.rolls[ri].projects[i].edit = updated
+            changed += 1
         }
-        guard commit(next) else { return }
+        guard changed > 0 else { flash("Already applied"); return true }
+        guard commit(next) else { return false }
         if edit != old { history.record(old, edit); render() }
-        flash("Applied · prior edits in Versions")
+        flash("Applied · previous edits in Versions")
+        return true
     }
 
     func paste(_ ids: Set<UUID>, exact: Bool = false) {
         guard let clipboard else { return }
-        var next = library
-        for i in next.projects.indices where ids.contains(next.projects[i].id) {
-            let original = next.projects[i].edit
-            var updated = exact ? clipboard : original.applyingStyle(clipboard)
-            // Brush paths belong to the original pixels, even when pasting a full style.
-            updated.strokes = original.strokes
-            // Clip timing belongs to the destination, even for a full visual paste.
-            updated.motion = original.motion
-            next.projects[i].edit = updated
-        }
-        let previous = edit
-        if commit(next) {
-            history.record(previous, edit)
-            render()
-            flash("Applied to \(ids.count) \(ids.count == 1 ? "item" : "items")")
-        }
+        batchChange(ids) { (exact ? EditScope.full : .look).apply(clipboard, to: $0) }
     }
 
-    func beginImport(_ items: [PhotosPickerItem]) {
+    func beginImport(_ items: [PhotosPickerItem], keepRollOpen: Bool = false) {
         guard !items.isEmpty, importMessage == nil, !locked else { return }
         let recipe = library.importRecipe
+        let photoEdit = library.initialEdit(video: false)
+        let photoProfile = library.photoProfile
         pausePlayback()
         importMessage = "Preparing import"
         importTask = Task {
@@ -498,7 +509,7 @@ final class Studio: ObservableObject {
                     guard let media = try await item.loadTransferable(type: PickedMedia.self)
                     else { throw StudioError.unreadable }
                     var project = try await store.importFile(media)
-                    if let recipe { project.edit = project.edit.applyingStyle(recipe.style) }
+                    project.edit = project.isVideo ? (recipe?.style ?? Edit()) : photoEdit
                     files.append(project)
                 } catch {
                     if !Task.isCancelled { failures.append(error.localizedDescription) }
@@ -510,9 +521,10 @@ final class Studio: ObservableObject {
                 next.projects.insert(contentsOf: files, at: 0)
                 next.activeProject = files[0].id
                 if commit(next) {
-                    showRoll = false
+                    if !keepRollOpen { showRoll = false }
                     load()
-                    if let recipe { flash("Applied \(recipe.name)") }
+                    if let photoProfile, files.contains(where: { !$0.isVideo }) { flash("Applied \(photoProfile.name)") }
+                    else if let recipe { flash("Applied \(recipe.name)") }
                     else if files.count > 1 { flash("Imported \(files.count) items") }
                 } else { for file in files { try? store.remove(file) } }
             }
@@ -525,7 +537,7 @@ final class Studio: ObservableObject {
         guard let project = current, editable else { return }
         if edit.crop.content != nil {
             change { $0.crop.content = nil }
-            flash("Black bars restored")
+            flash("Original edges restored")
             return
         }
         do {

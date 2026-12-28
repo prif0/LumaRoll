@@ -139,8 +139,9 @@ struct MediaStore {
         return try Images.load(input, maxSide: side)
     }
 
-    func thumbnail(_ project: Project, all: [Project], side: Int = 430) async throws -> CGImage {
-        let source = try await still(project, side: side)
+    func thumbnail(_ project: Project, all: [Project], side: Int = 430, decoded: CIImage? = nil) async throws -> CGImage {
+        let source: CIImage
+        if let decoded { source = decoded } else { source = try await still(project, side: side) }
         try Task.checkCancellation()
         let extras = try companions(for: project, in: all, side: side)
         let reading = project.edit.needsMeter ? try await meter(for: project) : nil

@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import PhotosUI
+import Observation
 
 @main
 struct LumaRollApp: App {
@@ -36,13 +37,66 @@ struct LumaRollApp: App {
     }
 }
 
+enum WorkspaceTheme: String, CaseIterable {
+    case classic = "Original", black = "Deep black", charcoal = "Light charcoal"
+
+    var base: Color {
+        switch self {
+        case .classic: return Color(red: 0.065, green: 0.062, blue: 0.059)
+        case .black: return .black
+        case .charcoal: return Color(red: 0.155, green: 0.16, blue: 0.17)
+        }
+    }
+    var surface: Color {
+        switch self {
+        case .classic: return Color(red: 0.112, green: 0.106, blue: 0.099)
+        case .black: return Color(white: 0.052)
+        case .charcoal: return Color(red: 0.212, green: 0.217, blue: 0.23)
+        }
+    }
+    var tile: Color {
+        switch self {
+        case .classic: return Color(red: 0.18, green: 0.17, blue: 0.16)
+        case .black: return Color(white: 0.123)
+        case .charcoal: return Color(red: 0.275, green: 0.28, blue: 0.298)
+        }
+    }
+    var muted: Color {
+        self == .charcoal ? Color(white: 0.854) : Color(red: 0.748, green: 0.726, blue: 0.69)
+    }
+}
+
+@Observable final class AppearanceSettings {
+    static let shared = AppearanceSettings()
+    var theme: WorkspaceTheme {
+        didSet { UserDefaults.standard.set(theme.rawValue, forKey: "workspaceTheme") }
+    }
+    init() {
+        theme = WorkspaceTheme(rawValue: UserDefaults.standard.string(forKey: "workspaceTheme") ?? "") ?? .classic
+    }
+}
+
 enum Palette {
-    static let base = Color(red: 0.065, green: 0.062, blue: 0.059)
-    static let surface = Color(red: 0.112, green: 0.106, blue: 0.099)
-    static let tile = Color(red: 0.18, green: 0.17, blue: 0.16)
+    static var base: Color { AppearanceSettings.shared.theme.base }
+    static var surface: Color { AppearanceSettings.shared.theme.surface }
+    static var tile: Color { AppearanceSettings.shared.theme.tile }
+    static var muted: Color { AppearanceSettings.shared.theme.muted }
     static let gold = Color(red: 1.0, green: 0.845, blue: 0.48)
     static let ink = Color(red: 0.995, green: 0.975, blue: 0.923)
-    static let muted = Color(red: 0.748, green: 0.726, blue: 0.69)
+}
+
+struct ControlGlass: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+    func body(content: Content) -> some View {
+        if opaque || contrast == .increased {
+            content.background(Palette.tile, in: Capsule())
+        } else if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content.background(.thinMaterial, in: Capsule())
+        }
+    }
 }
 
 struct IconButton: View {
@@ -90,7 +144,7 @@ struct ImportButton: View {
         .disabled(studio.locked || studio.importMessage != nil)
         .onChange(of: selection) { _, items in
             guard !items.isEmpty else { return }
-            studio.beginImport(items)
+            studio.beginImport(items, keepRollOpen: photosOnly)
             selection = []
         }
     }
@@ -142,6 +196,8 @@ struct Editor: View {
     @State private var painting = false
     @State private var smart = false
     @State private var smartBatch = false
+    @State private var profiles = false
+    @State private var batchSource: BatchSource = .smart
 
     var body: some View {
         GeometryReader { geometry in
@@ -154,7 +210,11 @@ struct Editor: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     actions
                     if smart {
-                        SmartPanel { studio.pausePlayback(); smartBatch = true }
+                        SmartPanel {
+                            studio.pausePlayback()
+                            batchSource = studio.clipboard.map(BatchSource.copied) ?? .smart
+                            smartBatch = true
+                        }
                             .disabled(!studio.editable)
                     } else {
                         VStack(spacing: 0) {
@@ -199,8 +259,11 @@ struct Editor: View {
         .sheet(isPresented: $studio.showRoll) {
             RollView().modifier(StudioMessages())
         }
-        .sheet(isPresented: $smartBatch) {
-            SmartBatch(initial: studio.edit.autoTone ?? AutoTone()).modifier(StudioMessages())
+        .sheet(isPresented: $smartBatch) { [batchSource] in
+            SmartBatch(initial: studio.edit.autoTone ?? AutoTone(), source: batchSource).modifier(StudioMessages())
+        }
+        .sheet(isPresented: $profiles) {
+            ProfileShelf(scope: .full).modifier(StudioMessages())
         }
         .sheet(isPresented: $studio.showExport) {
             ExportView(items: studio.exportList, all: studio.projects, store: studio.store)
@@ -230,8 +293,47 @@ struct Editor: View {
         .modifier(StudioMessages())
     }
 
+    private var workspaceMenu: some View {
+        Menu {
+            Button("Batch Edit", systemImage: "square.stack") {
+                studio.pausePlayback()
+                batchSource = studio.clipboard.map(BatchSource.copied) ?? (smart ? .smart : .current(studio.edit))
+                smartBatch = true
+            }.disabled(!studio.editable)
+            Button("Edit profiles", systemImage: "folder") {
+                studio.pausePlayback()
+                profiles = true
+            }.disabled(!studio.editable)
+            Button("Studio & frames", systemImage: "square.on.square") {
+                changeMode(false)
+                panel = .design
+            }.disabled(!studio.editable)
+            Menu("Appearance") {
+                ForEach(WorkspaceTheme.allCases, id: \.self) { option in
+                    Button {
+                        AppearanceSettings.shared.theme = option
+                    } label: {
+                        if AppearanceSettings.shared.theme == option {
+                            Label(option.rawValue, systemImage: "checkmark")
+                        } else { Text(option.rawValue) }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "line.3.horizontal").font(.system(size: 19, weight: .medium))
+                .foregroundStyle(Palette.ink).frame(width: 44, height: 44).modifier(ControlGlass())
+        }.accessibilityLabel("Workspace menu").accessibilityIdentifier("workspace-menu")
+    }
+
     private var header: some View {
-        ZStack {
+        HStack(spacing: 0) {
+            workspaceMenu
+            IconButton("Project library", "square.grid.2x2") {
+                studio.pausePlayback()
+                studio.showRoll = true
+            }.accessibilityIdentifier("library").keyboardShortcut("l")
+            ImportButton()
+            Spacer(minLength: 2)
             Menu {
                 Button("Full editor", systemImage: smart ? "slider.horizontal.3" : "checkmark") { changeMode(false) }
                 Button("Smart mode", systemImage: smart ? "checkmark" : "wand.and.stars") { changeMode(true) }
@@ -241,30 +343,23 @@ struct Editor: View {
                         .tracking(-0.65).lineLimit(1).minimumScaleFactor(0.68)
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }.foregroundStyle(smart ? Palette.gold : Palette.ink).frame(minHeight: 44)
-            }.padding(.horizontal, 108).accessibilityIdentifier("editor-mode")
-            HStack(spacing: 0) {
-                IconButton("Project library", "square.grid.2x2") {
-                    studio.pausePlayback()
-                    studio.showRoll = true
-                }.accessibilityIdentifier("library").keyboardShortcut("l")
-                ImportButton()
-                Spacer()
-                Button {
-                    if let project = studio.current { studio.export([project]) }
-                } label: {
-                    HStack(spacing: 5) {
-                        Text("Export").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
-                    }
-                    .padding(.horizontal, 13).frame(height: 44)
-                    .foregroundStyle(Palette.base)
-                    .background(Palette.gold, in: Capsule())
-                    .contentShape(Rectangle())
+            }.accessibilityIdentifier("editor-mode")
+            Spacer(minLength: 4)
+            Button {
+                if let project = studio.current { studio.export([project]) }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Export").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
                 }
-                .buttonStyle(.plain).accessibilityIdentifier("export").keyboardShortcut("e")
-                .disabled(!studio.editable)
-            }.padding(.leading, 5).padding(.trailing, 13)
-        }
+                .padding(.horizontal, 10).frame(height: 44)
+                .foregroundStyle(Palette.base)
+                .background(Palette.gold, in: Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("export").keyboardShortcut("e")
+            .disabled(!studio.editable)
+        }.padding(.leading, 6).padding(.trailing, 10)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .frame(height: 55)
     }
@@ -348,7 +443,7 @@ struct Editor: View {
     }
 
     private var panelStrip: some View {
-        let choices = Panel.allCases.filter { $0 != .motion || studio.hasVideo }
+        let choices = Panel.allCases.filter { $0 != .design && ($0 != .motion || studio.hasVideo) }
         return GeometryReader { g in
             let slot = max(48, (g.size.width - 10) / CGFloat(choices.count))
             ScrollViewReader { scroller in

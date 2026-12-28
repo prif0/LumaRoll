@@ -589,6 +589,7 @@ struct ColorPanel: View {
 }
 
 struct CropPanel: View {
+    @State private var profiles = false
     @EnvironmentObject var studio: Studio
     @State private var control = "Zoom"
     @State private var scanning = false
@@ -621,7 +622,7 @@ struct CropPanel: View {
                     Task { await studio.level(); leveling = false }
                 }.accessibilityIdentifier("level").disabled(leveling)
                 Spacer()
-                TabText(scanning ? "Scanning…" : "Auto Crop", studio.edit.crop.content != nil) {
+                TabText(scanning ? "Scanning…" : (studio.edit.crop.content == nil ? "Auto Crop" : "Clear edges"), studio.edit.crop.content != nil) {
                     scanning = true
                     Task { await studio.autoCrop(); scanning = false }
                 }
@@ -629,11 +630,14 @@ struct CropPanel: View {
                 .accessibilityIdentifier("auto-crop")
                 .accessibilityHint("Remove or restore solid black bars at the edges")
                 Spacer()
-                Button("Reset crop") { studio.change { $0.crop = Crop() } }
-                    .font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
-            }.padding(.leading, 6).padding(.trailing, 17)
+                Button("Profiles") { studio.pausePlayback(); profiles = true }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Palette.gold)
+                    .frame(minHeight: 44).accessibilityIdentifier("crop-profiles")
+                    .sheet(isPresented: $profiles) { ProfileShelf(scope: .crop).modifier(StudioMessages()) }
+            }.lineLimit(1).minimumScaleFactor(0.75).padding(.leading, 6).padding(.trailing, 14)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
+                    IconButton("Reset crop", "arrow.counterclockwise") { studio.change { $0.crop = Crop() } }
                     ForEach(Aspect.allCases) { ratio in
                         let selected = studio.edit.crop.aspect == ratio
                         Button { studio.change { $0.crop.aspect = ratio } } label: {

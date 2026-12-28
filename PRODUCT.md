@@ -1,7 +1,7 @@
 # LumaRoll
 
 ## Platform
-iPhone, with an unsigned IPA for local signing.
+ios
 
 ## Stack
 Native SwiftUI, Core Image and AVFoundation on iOS 17 or later. GitHub Actions builds and tests on macOS.

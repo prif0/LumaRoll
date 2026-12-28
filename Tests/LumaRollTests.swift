@@ -30,6 +30,119 @@ final class LumaRollTests: XCTestCase {
         return try XCTUnwrap(try Images.bitmap(small).dataProvider?.data) as Data
     }
 
+    func testScreenshotInsetsAcrossResolutions() throws {
+        var edges = ScreenshotInsets(nil)
+        XCTAssertNil(edges.rect)
+        edges[.top] = 0.12
+        edges[.bottom] = 0.31
+        edges[.left] = 0.04
+        edges[.right] = 0.08
+        let crop = Crop(content: edges.rect)
+        let frame = CGSize(width: 1000, height: 2000)
+        XCTAssertEqual(crop.sourceRect(frame), CGRect(x: 40, y: 620, width: 880, height: 1140))
+        XCTAssertEqual(crop.outputSize(for: CGSize(width: 500, height: 1000)), CGSize(width: 440, height: 570))
+        edges[.bottom] = 2
+        XCTAssertEqual(try XCTUnwrap(edges.rect).height, 0.05, accuracy: 0.0001)
+        edges[.right] = -1
+        XCTAssertEqual(edges[.right], 0)
+    }
+
+    @MainActor
+    func testRollDefaultsProfilesAndLegacyLibrary() throws {
+        var library = Library()
+        library.rolls.append(Roll(name: "Framed"))
+        library.activeRoll = library.rolls[1].id
+        try store.write(library)
+        let app = Studio(store: store)
+        XCTAssertNil(app.library.profiles)
+        let edit = Edit(look: "Roma", crop: Crop(aspect: .square, zoom: 1.2), design: Design(text: "Caption"))
+        let profile = EditProfile(name: "Framed", scope: .crop, source: edit)
+        XCTAssertTrue(app.saveProfile(profile))
+        app.setPhotoProfile(profile.id)
+        var saved = try store.read()
+        XCTAssertEqual(saved.initialEdit(video: false), Edit(crop: edit.crop))
+        XCTAssertEqual(saved.initialEdit(video: true), Edit())
+        saved.activeRoll = saved.rolls[0].id
+        XCTAssertEqual(saved.initialEdit(video: false), Edit())
+        app.removeProfile(profile.id)
+        XCTAssertNil(try store.read().rolls[1].photoProfileID)
+    }
+
+    @MainActor
+    func testBatchScopesPreserveDestinationsAndVersions() throws {
+        var source = Edit(look: "Roma", amount: 54, values: [.grain: 33],
+                          crop: Crop(aspect: .story, turns: 1, mirrored: true, zoom: 1.5),
+                          design: Design(layout: .film, text: "Photo"), lightPoint: CGPoint(x: 0.3, y: 0.7))
+        source.strokes = [PaintStroke(tool: .brighten, strength: 44, sizePercent: 10, path: [.zero],
+                                      crop: source.crop, sourceSize: CGSize(width: 400, height: 800))]
+        let target = Edit(look: "Apricot", crop: Crop(aspect: .square), design: Design(text: "Other"),
+                          motion: Motion(start: 0.15, end: 0.8, muted: true))
+        XCTAssertEqual(EditScope.look.apply(source, to: target).crop, target.crop)
+        XCTAssertEqual(EditScope.crop.apply(source, to: target).look, target.look)
+        let both = EditScope.lookCrop.apply(source, to: target)
+        XCTAssertEqual(both.crop, source.crop)
+        XCTAssertEqual(both.look, source.look)
+        XCTAssertEqual(both.design, target.design)
+        XCTAssertNil(both.strokes)
+        let full = EditProfile(name: "All", scope: .full, source: source)
+        let applied = full.apply(to: target)
+        XCTAssertEqual(applied.motion, target.motion)
+        XCTAssertEqual(applied.strokes, source.strokes)
+        XCTAssertEqual(applied.design, source.design)
+        XCTAssertEqual(applied.lightPoint, source.lightPoint)
+        var library = Library()
+        library.profiles = [full]
+        let items = (0..<50).map { _ in Project(file: "Amalfi.png", edit: target) }
+        library.projects.append(contentsOf: items)
+        try store.write(library)
+        let studio = Studio(store: store)
+        let ids = Set(items.map(\.id))
+        let plan = BatchPlan(source: .copied(source))
+        XCTAssertTrue(studio.batchChange(ids, plan.apply))
+        XCTAssertTrue(studio.batchChange(ids, plan.apply))
+        let saved = try store.read()
+        XCTAssertEqual(saved.profiles?.first, full)
+        XCTAssertEqual(saved.projects.first, library.projects.first)
+        for item in saved.projects.dropFirst() {
+            XCTAssertEqual(item.edit, both)
+            XCTAssertEqual(item.versions?.count, 1)
+            XCTAssertEqual(item.versions?.first?.edit, target)
+        }
+    }
+
+    func testFramedBatchPreviewAndExport() async throws {
+        let photo = try input(360)
+        var projects = [Project]()
+        let edges = CGRect(x: 0.05, y: 0.20, width: 0.9, height: 0.65)
+        for width in [300, 500] {
+            let bounds = CGRect(x: 0, y: 0, width: width, height: 2 * width)
+            let box = Crop(content: edges).sourceRect(bounds.size)
+            let content = photo.fill(box)
+            let screen = content.composited(over: CIImage(color: .black).cropped(to: bounds))
+            let url = temp.appendingPathComponent("screen-\(width).png")
+            try Images.context.writePNGRepresentation(of: screen, to: url, format: .RGBA8, colorSpace: ColorLab.space)
+            projects.append(try await store.importFile(PickedMedia(url: url, movie: false)))
+        }
+        let scan = try await store.detectBars(projects[0], second: 0)
+        let box = try XCTUnwrap(scan)
+        let preset = EditProfile(name: "Framed", scope: .lookCrop, source: Edit(look: "Roma", crop: Crop(content: box)))
+        let plan = BatchPlan(source: .profile(preset))
+        let selected = Set(projects.map(\.id))
+        let items = plan.snapshots(projects + [Project(file: "skip.jpg")], selected: selected)
+        XCTAssertEqual(items.count, 2)
+        let files = try await store.renderBatch(items, all: projects, folder: temp) { _ in }
+        XCTAssertEqual(files.count, 2)
+        for (i, file) in files.enumerated() {
+            let result = try Images.load(file)
+            let source = try Images.load(store.url(projects[i]))
+            XCTAssertEqual(result.extent.size, Crop(content: edges).outputSize(for: source.extent.size))
+            XCTAssertEqual(items[i].edit, plan.preview(projects[i]).edit)
+            XCTAssertEqual(items[i].edit.look, "Roma")
+            XCTAssertEqual(projects[i].edit, Edit())
+            XCTAssertNil(BlackBars.content(in: result))
+        }
+    }
+
     func testPresetBankIsDistinctAndAmountZeroIsNeutral() throws {
         let source = try input(130)
         let original = try signature(source)
@@ -525,9 +638,11 @@ final class LumaRollTests: XCTestCase {
             }
             return linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722
         }
-        for background in [Palette.base, Palette.surface, Palette.tile] {
-            for text in [Palette.ink, Palette.muted, Palette.gold] {
-                XCTAssertGreaterThanOrEqual((luminance(text) + 0.05) / (luminance(background) + 0.05), 4.5)
+        for theme in WorkspaceTheme.allCases {
+            for background in [theme.base, theme.surface, theme.tile] {
+                for text in [Palette.ink, theme.muted, Palette.gold] {
+                    XCTAssertGreaterThanOrEqual((luminance(text) + 0.05) / (luminance(background) + 0.05), 4.5)
+                }
             }
         }
         let frame = try input(260)

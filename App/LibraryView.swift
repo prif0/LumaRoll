@@ -31,8 +31,8 @@ struct ProjectTile: View {
             }
         }.task(id: item) {
             do {
-                if livePreview { try await Task.sleep(for: .milliseconds(140)) }
-                let result = try await PreviewEngine.shared.thumbnail(item, store: studio.store, projects: studio.projects)
+                if livePreview && bitmap != nil { try await Task.sleep(for: .milliseconds(85)) }
+                let result = try await PreviewEngine.shared.thumbnail(item, store: studio.store, projects: item.edit.design.layout.canCombine ? studio.projects : [])
                 if !Task.isCancelled { bitmap = result; failed = false }
             } catch { if !Task.isCancelled { bitmap = nil; failed = true } }
         }
@@ -52,6 +52,7 @@ struct RollView: View {
     @State private var rollName = ""
     @State private var batch = false
     @State private var pasteKind: Bool?
+    @State private var editingBatch = false
     private var items: [Project] { studio.library.projects }
     private var batchItems: [Project] { items.filter { selected.contains($0.id) } }
     private var title: String { studio.library.rolls[studio.library.rollIndex].name }
@@ -68,6 +69,14 @@ struct RollView: View {
                     ToolbarItem(placement: .topBarTrailing) { ImportButton() }
                 }
                 .navigationBarTitleDisplayMode(.inline)
+                .sheet(isPresented: $editingBatch) {
+                    SmartBatch(initial: studio.edit.autoTone ?? AutoTone(),
+                               source: studio.clipboard.map(BatchSource.copied) ?? .smart,
+                               selection: selected) {
+                        selected.removeAll()
+                        selecting = false
+                    }.modifier(StudioMessages())
+                }
                 .sheet(isPresented: $batch) {
                     ExportView(items: batchItems, all: studio.projects, store: studio.store)
                 }
@@ -95,7 +104,7 @@ struct RollView: View {
                         selected.removeAll()
                         selecting = false
                     }
-                } message: { Text("Existing edits in this selection will be replaced. Each video keeps its own timing and audio settings.") }
+                } message: { Text("Prior edits stay in Versions. Entire edit includes brush strokes and captions. Each video keeps its timing and audio settings.") }
         }
     }
 
@@ -260,14 +269,22 @@ struct RollView: View {
     }
 
     private var batchActions: some View {
-        HStack {
-            IconButton("Remove selected", "trash") { confirmDelete = true }
-            Spacer()
+        HStack(spacing: 12) {
             Menu {
+                if selected.count == 1 {
+                    Button("Copy edits", systemImage: "doc.on.doc") {
+                        studio.clipboard = batchItems.first?.edit
+                        studio.flash("Edits copied")
+                    }
+                }
                 Button("Auto balance") { applyAuto(false) }
                 Button("Recover low light") { applyAuto(true) }
+                if studio.clipboard != nil {
+                    Button("Paste color and effects") { pasteKind = false }
+                    Button("Paste entire edit") { pasteKind = true }
+                }
                 if !studio.library.recipes.isEmpty {
-                    Section("Saved looks") {
+                    Menu("Saved looks") {
                         ForEach(studio.library.recipes) { recipe in
                             Button(recipe.name) {
                                 studio.batchChange(selected) { $0.applyingStyle(recipe.style) }
@@ -277,25 +294,25 @@ struct RollView: View {
                         }
                     }
                 }
+                Button("Remove selected", systemImage: "trash", role: .destructive) { confirmDelete = true }
             } label: {
-                Image(systemName: "wand.and.stars").frame(width: 44, height: 44)
-            }.accessibilityLabel("Auto for selected items").accessibilityIdentifier("batch-auto")
-            Spacer()
-            if selected.count == 1 {
-                Button("Copy") {
-                    studio.clipboard = batchItems.first?.edit
-                    studio.flash("Edits copied")
-                }.frame(minHeight: 44)
-                Spacer()
-            }
-            Menu("Paste") {
-                Button("Color and effects") { pasteKind = false }
-                Button("All visual edits") { pasteKind = true }
-            }.disabled(studio.clipboard == nil).frame(minWidth: 50, minHeight: 44)
-            Spacer()
+                Image(systemName: "ellipsis.circle").font(.title3).frame(width: 44, height: 44)
+            }.accessibilityLabel("Selection options").accessibilityIdentifier("batch-auto")
             Button("Export") { batch = true }.frame(minHeight: 44).accessibilityIdentifier("batch-export")
+            Spacer()
+            Button { editingBatch = true } label: {
+                Text("Batch Edit").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                    .foregroundStyle(Palette.base).background(Palette.gold, in: Capsule())
+            }.accessibilityIdentifier("roll-batch").disabled(batchItems.contains { $0.isVideo })
+                .opacity(batchItems.contains { $0.isVideo } ? 0.45 : 1)
         }.disabled(selected.isEmpty).padding(.horizontal, 17).padding(.vertical, 6)
             .dynamicTypeSize(...DynamicTypeSize.large)
+            .overlay(alignment: .top) {
+                if batchItems.contains(where: { $0.isVideo }) {
+                    Text("Batch Edit is for photos. Use ••• for clips.")
+                        .font(.caption).padding(5).background(Palette.base).offset(y: -26)
+                }
+            }
     }
 
     private func applyAuto(_ lowLight: Bool) {

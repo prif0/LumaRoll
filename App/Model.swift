@@ -303,9 +303,11 @@ struct Roll: Identifiable, Codable {
     var id = UUID()
     var name: String
     var projects = [Project]()
+    var photoProfileID: UUID?
 }
 
 struct Library: Codable {
+    var profiles: [EditProfile]?
     var favorites: Set<String>?
     var rolls = [Roll(name: "Camera roll", projects: [Project(file: "Amalfi.png", edit: Edit(look: "Riviera", amount: 80))])]
     var recipes = [Recipe]()

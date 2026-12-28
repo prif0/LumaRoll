@@ -53,17 +53,73 @@ final class EditorTests: XCTestCase {
         hit("batch-before")
         waitUntilEnabled(app.buttons["smart-apply"])
         capture("27-Batch")
-        hit("smart-export")
+        hit("batch-more")
+        hit("Export copies")
         XCTAssertTrue(app.buttons["share-files"].waitForExistence(timeout: 8))
         capture("28-Copies")
         hit("close-export")
         XCTAssertTrue(app.buttons["batch-bold"].waitForExistence(timeout: 8))
         hit("smart-apply")
-        XCTAssertTrue(app.buttons["smart-batch"].waitForExistence(timeout: 8))
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+        if permission.waitForExistence(timeout: 5) { permission.tap() }
+        XCTAssertTrue(app.buttons["smart-batch"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["smart-bold"].isSelected)
         hit("editor-mode")
         hit("Full editor")
         XCTAssertTrue(app.buttons["tool-Adjust"].waitForExistence(timeout: 5))
+    }
+
+    func testScreenshotProfileAndBatchSelection() {
+        hit("tool-Crop")
+        hit("crop-profiles")
+        hit("screenshot-edges")
+        let slider = app.sliders["edge-slider"]
+        XCTAssertTrue(slider.waitForExistence(timeout: 6))
+        slider.adjust(toNormalizedSliderPosition: 0.2)
+        hit("Bottom")
+        slider.adjust(toNormalizedSliderPosition: 0.14)
+        capture("29-Edges")
+        hit("use-edges")
+        hit("save-profile")
+        let field = app.textFields["profile-name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        field.tap()
+        field.typeText("Framed")
+        hit("confirm-profile")
+        XCTAssertTrue(app.buttons["profile-options"].waitForExistence(timeout: 6))
+        capture("30-Profiles")
+        hit("profile-options")
+        hit("Batch Edit")
+        hit("smart-all")
+        capture("31-ProfileBatch")
+        hit("batch-more")
+        hit("Apply to projects only")
+        XCTAssertTrue(app.buttons["save-profile"].waitForExistence(timeout: 8))
+    }
+
+    func testAppearanceAndCopiedBatch() {
+        XCTAssertFalse(app.buttons["Studio & frames"].exists)
+        for theme in ["Deep black", "Light charcoal", "Original"] {
+            hit("workspace-menu")
+            hit("Appearance")
+            hit(theme)
+            XCTAssertTrue(app.buttons["tool-Crop"].waitForExistence(timeout: 5))
+            if theme != "Original" { capture(theme == "Deep black" ? "32-Black" : "33-Charcoal") }
+        }
+        hit("tool-Crop")
+        hit("crop-1:1")
+        hit("more")
+        hit("Copy edits")
+        hit("library")
+        hit("select-items")
+        hit("project-0")
+        hit("roll-batch")
+        XCTAssertTrue(app.buttons["batch-scope"].waitForExistence(timeout: 6))
+        capture("34-Copied")
+        hit("batch-more")
+        hit("Apply to projects only")
+        XCTAssertTrue(app.buttons["roll-done"].waitForExistence(timeout: 6))
     }
 
     func testPhotoBrushAndUndo() {
@@ -229,7 +285,8 @@ final class EditorTests: XCTestCase {
         hit("rotate")
         hit("undo")
         capture("03-Crop")
-        hit("tool-Studio")
+        hit("workspace-menu")
+        hit("Studio & frames")
         hit("template-Instant")
         hit("add-text")
         let caption = app.textFields["caption"].firstMatch
@@ -395,7 +452,8 @@ final class EditorTests: XCTestCase {
     }
 
     func testTemplateGallery() {
-        hit("tool-Studio")
+        hit("workspace-menu")
+        hit("Studio & frames")
         hit("templates")
         hit("story-1")
         hit("collection-Editorial")
@@ -409,7 +467,7 @@ final class EditorTests: XCTestCase {
 
     func testKeyboardShortcutsAndTouchTargetSizes() throws {
         for identifier in ["library","export","import","undo","redo","compare","more","tool-Looks",
-                           "tool-Adjust","tool-HSL","tool-Effects","tool-Crop","tool-Studio"] {
+                           "tool-Adjust","tool-HSL","tool-Effects","tool-Crop","workspace-menu"] {
             let button = app.buttons[identifier].firstMatch
             XCTAssertGreaterThanOrEqual(button.frame.width, 43.5, identifier)
             XCTAssertGreaterThanOrEqual(button.frame.height, 43.5, identifier)
@@ -428,7 +486,7 @@ final class EditorTests: XCTestCase {
 
     func testVisibleEditingControls() {
         let bounds = app.windows.firstMatch.frame
-        for id in ["library", "import", "export", "look-Riviera", "tool-Adjust", "tool-Studio", "compare"] {
+        for id in ["library", "import", "export", "look-Riviera", "tool-Adjust", "workspace-menu", "compare"] {
             let control = app.buttons[id].firstMatch
             XCTAssertTrue(control.waitForExistence(timeout: 8), id)
             XCTAssertTrue(control.isHittable, id)
@@ -479,7 +537,8 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(app.sliders["slider-Exposure"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.sliders["slider-Exposure"].isHittable)
         capture("10-Adjustments")
-        hit("tool-Studio")
+        hit("workspace-menu")
+        hit("Studio & frames")
         hit("template-Instant")
         hit("add-text")
         XCTAssertTrue(app.textFields["caption"].waitForExistence(timeout: 6))

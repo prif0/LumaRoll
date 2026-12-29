@@ -71,6 +71,31 @@ final class StageElevenTests: XCTestCase {
         }
     }
 
+    func testNaturalModelPNGExport() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let original = try XCTUnwrap(Bundle.main.url(forResource: "Amalfi", withExtension: "png"))
+        let sample = try Images.load(original, maxSide: 300)
+        let url = root.appendingPathComponent("small.png")
+        try Images.context.writePNGRepresentation(of: sample, to: url, format: .RGBA8, colorSpace: ColorLab.space)
+        let store = MediaStore(root: root, sampleURL: url)
+        let project = Project(file: "Amalfi.png")
+        let result = try await store.export(project, all: [project], to: root, format: .png,
+                                            detail: 1, mode: .natural)
+        let photo = try Images.load(result)
+        let plan = RenderPlan(edit: project.edit, input: sample.extent.size, date: project.created)
+        XCTAssertEqual(photo.extent.width, plan.size.width * 2)
+        XCTAssertEqual(photo.extent.height, plan.size.height * 2)
+        let bitmap = try Images.bitmap(photo)
+        let standard = try Images.bitmap(plan.render(sample).sized(photo.extent.size))
+        for pt in [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.84, y: 0.8)] {
+            let a = try XCTUnwrap(Channel.average(bitmap, at: pt))
+            let b = try XCTUnwrap(Channel.average(standard, at: pt))
+            for i in 0..<3 { XCTAssertEqual(a[i], b[i], accuracy: 0.22) }
+        }
+    }
+
     func testRejectOversizedOutputBeforePrediction() {
         XCTAssertTrue(PhotoUpscaler.accepts(CGSize(width: 4032, height: 3024)))
         XCTAssertFalse(PhotoUpscaler.accepts(CGSize(width: 4096, height: 4096)))

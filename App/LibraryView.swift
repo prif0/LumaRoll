@@ -335,7 +335,8 @@ struct ExportView: View {
     @State private var format = PhotoFormat.jpeg
     @State private var photoSize = PhotoSize.full
     @State private var ai: Bool
-    @State private var intensity = 0.55
+    @State private var mode = DetailMode.natural
+    @State private var intensity = DetailMode.natural.defaultStrength
     @State private var tileProgress = 0.0
 
     init(items: [Project], all: [Project], store: MediaStore, ai: Bool = false) {
@@ -380,13 +381,21 @@ struct ExportView: View {
                                     .font(.headline)
                             }.tint(Palette.gold).accessibilityIdentifier("ai-toggle")
                             if ai {
+                                Picker("AI model", selection: $mode) {
+                                    ForEach(DetailMode.allCases, id: \.self) { item in Text(item.rawValue).tag(item) }
+                                }.pickerStyle(.segmented)
+                                    .onChange(of: mode) { _, item in intensity = item.defaultStrength }
                                 HStack {
-                                    Text("Natural")
+                                    Text("Subtle")
                                     Slider(value: $intensity, in: 0.2...1, step: 0.05)
                                         .accessibilityLabel("AI detail").accessibilityIdentifier("ai-detail")
                                     Text("Crisp")
                                 }.font(.caption)
-                                Text("Real-ESRGAN runs on this iPhone. Best for small photos. Fine details and text can change. Up to 12.5 MP input, 4096 px per side.")
+                                Text(mode == .natural
+                                    ? "Keep fine textures in photos and screenshots. Runs on this iPhone."
+                                    : "Clean up compressed photos with Real-ESRGAN. Runs on this iPhone.")
+                                    .font(.footnote).foregroundStyle(Palette.muted)
+                                Text("Fine details and text may change. Up to 12.5 MP input, 4096 px per side.")
                                     .font(.footnote).foregroundStyle(Palette.muted)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -468,7 +477,7 @@ struct ExportView: View {
                     progress = "\(action) \(index + 1) of \(items.count)"
                     let result = try await store.export(project, all: all, to: destination, format: format,
                                                         index: index + 1, photoSize: photoSize,
-                                                        detail: ai ? intensity : nil) { value in
+                                                        detail: ai ? intensity : nil, mode: mode) { value in
                         Task { @MainActor in tileProgress = value }
                     }
                     files.append(result)

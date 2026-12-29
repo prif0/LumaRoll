@@ -25,7 +25,9 @@ def verify(path):
         assert prefix + "Amalfi.png" in names
         assert prefix + "RealESRGAN.txt" in names
         assert any(p.startswith(prefix + "PhotoDetail.mlmodelc/") for p in names)
-        assert not any("PhotoDetail.mlmodelc" in p and "PlugIns/" in p for p in names)
+        assert prefix + "Waifu2x.txt" in names
+        assert any(p.startswith(prefix + "PhotoNatural.mlmodelc/") for p in names)
+        assert not any(".mlmodelc/" in p and "PlugIns/" in p for p in names)
         assert prefix + "PrivacyInfo.xcprivacy" in names
         assert not any("_CodeSignature/" in p or p.endswith((".mobileprovision", ".p12", ".xctest", ".mp4")) for p in names)
         extension = prefix + "PlugIns/LumaRollShare.appex/"

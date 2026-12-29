@@ -7,7 +7,7 @@ struct OpenPhotosIntent: AppIntent {
     static var description = IntentDescription("Import up to 50 images and show editing choices.")
     static var openAppWhenRun: Bool { true }
 
-    @Parameter(title: "Images", supportedContentTypes: [.image])
+    @Parameter(title: "Images", supportedTypeIdentifiers: ["public.image"])
     var images: [IntentFile]
 
     func perform() async throws -> some IntentResult {

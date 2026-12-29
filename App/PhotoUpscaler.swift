@@ -13,14 +13,20 @@ enum DetailError: LocalizedError {
     }
 }
 
+enum DetailMode: String, CaseIterable {
+    case natural = "Natural", restore = "Restore"
+    var margin: Int { self == .natural ? 8 : 36 }
+    var defaultStrength: Double { self == .natural ? 1 : 0.55 }
+}
+
 enum PhotoUpscaler {
     private static let tile = 256
-    // The 34 3x3 convolutions see 34 pixels in each direction. Discard
-    // the entire border so retained predictions never see tile padding.
-    private static let margin = 36
-    static var step: Int { tile - margin * 2 }
-    private static let model: MLModel? = {
-        guard let url = Bundle.main.url(forResource: "PhotoDetail", withExtension: "mlmodelc") else { return nil }
+    // Each margin covers the model's receptive radius (7 or 34 pixels).
+    static var step: Int { tile - DetailMode.restore.margin * 2 }
+    private static let restoreModel = load("PhotoDetail")
+    private static let naturalModel = load("PhotoNatural")
+    private static func load(_ name: String) -> MLModel? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mlmodelc") else { return nil }
         let config = MLModelConfiguration()
         #if targetEnvironment(simulator)
         config.computeUnits = .cpuOnly
@@ -28,7 +34,7 @@ enum PhotoUpscaler {
         config.computeUnits = .all
         #endif
         return try? MLModel(contentsOf: url, configuration: config)
-    }()
+    }
 
     static func accepts(_ size: CGSize) -> Bool {
         size.width >= 1 && size.height >= 1 && max(size.width, size.height) <= 4096 &&
@@ -43,10 +49,12 @@ enum PhotoUpscaler {
         return image
     }
 
-    static func render(_ image: CIImage, amount: Double, progress: @Sendable (Double) -> Void = { _ in }) throws -> CIImage {
+    static func render(_ image: CIImage, amount: Double, mode: DetailMode = .restore, progress: @Sendable (Double) -> Void = { _ in }) throws -> CIImage {
         try Task.checkCancellation()
         guard accepts(image.extent.size) else { throw DetailError.size }
-        guard let model else { throw DetailError.model }
+        let margin = mode.margin
+        let step = tile - margin * 2
+        guard let model = (mode == .natural ? naturalModel : restoreModel) else { throw DetailError.model }
         let original = CIImage(cgImage: try Images.bitmap(image.atOrigin()))
         let w = Int(original.extent.width), h = Int(original.extent.height)
         let input = try buffer(tile, tile)

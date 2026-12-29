@@ -151,7 +151,7 @@ struct MediaStore {
     }
 
     func export(_ project: Project, all: [Project], to folder: URL, format: PhotoFormat,
-                index: Int = 1, photoSize: PhotoSize = .full, detail: Double? = nil,
+                index: Int = 1, photoSize: PhotoSize = .full, detail: Double? = nil, mode: DetailMode = .restore,
                 progress: @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         var project = project
         if project.edit.needsMeter { project.meter = try await meter(for: project) }
@@ -174,7 +174,7 @@ struct MediaStore {
                 let rendered = plan.render(source)
                 let image: CIImage
                 if let detail {
-                    image = try PhotoUpscaler.render(rendered, amount: detail, progress: progress).settingProperties([:])
+                    image = try PhotoUpscaler.render(rendered, amount: detail, mode: mode, progress: progress).settingProperties([:])
                 } else {
                     image = photoSize.apply(rendered).settingProperties([:])
                 }

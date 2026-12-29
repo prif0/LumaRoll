@@ -62,7 +62,7 @@ private struct ShareSheetFixture: View {
         }
         return provider
     }
-    private let crops = [
+    @State private var crops = [
         EditProfile(name: "Square", scope: .crop, source: Edit(crop: Crop(aspect: .square))),
         EditProfile(name: "Framed", scope: .crop, source: Edit(crop: Crop(content: CGRect(x: 0, y: 0.24, width: 1, height: 0.52))))
     ]

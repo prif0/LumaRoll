@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 struct PhotoShareSheet: View {
     let providers: [NSItemProvider]
-    let profiles: [EditProfile]
+    @State private var profiles: [EditProfile]
     let inbox: URL?
     let finish: (Bool) -> Void
     @State private var job = PhotoShareJob()
@@ -11,7 +11,7 @@ struct PhotoShareSheet: View {
     @State private var index = 0
     @State private var image: CGImage?
     @State private var selected: UUID?
-    @State private var manual: [EditProfile] = []
+    @State private var manual: [EditProfile]
     @State private var progress = ""
     @State private var errorText: String?
     @State private var task: Task<Void, Never>?
@@ -27,6 +27,20 @@ struct PhotoShareSheet: View {
     private var current: EditProfile? { choices.first { $0.id == selected } }
     private var count: Int { providers.count }
     private var busy: Bool { task != nil }
+
+    init(providers: [NSItemProvider], profiles: [EditProfile], inbox: URL?, finish: @escaping (Bool) -> Void) {
+        self.providers = providers
+        self.inbox = inbox
+        self.finish = finish
+        // A host layout refresh can supply reconstructed values with new IDs.
+        // Keep the menu, selection and preview tied to a single snapshot.
+        let local = (UserDefaults.standard.stringArray(forKey: Self.localKey) ?? [])
+            .compactMap(ShareProfiles.decode)
+            .filter { item in !profiles.contains { $0.name == item.name } }
+        _profiles = State(initialValue: profiles)
+        _manual = State(initialValue: local)
+        _selected = State(initialValue: ShareProfiles.preferred(profiles + local))
+    }
 
     var body: some View {
         NavigationStack {
@@ -101,9 +115,6 @@ struct PhotoShareSheet: View {
         .onAppear {
             guard !started else { return }
             started = true
-            manual = (UserDefaults.standard.stringArray(forKey: Self.localKey) ?? []).compactMap(ShareProfiles.decode)
-                .filter { item in !profiles.contains { $0.name == item.name } }
-            selected = ShareProfiles.preferred(choices)
             if count > 0 { prepare() }
         }
         .onDisappear { if !saving && !showSetup { task?.cancel() } }
@@ -152,7 +163,7 @@ struct PhotoShareSheet: View {
                 Image(systemName: "chevron.up.chevron.down")
             }.padding(.horizontal, 16).frame(minHeight: 50)
                 .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
-        }.accessibilityIdentifier("share-profile")
+        }.accessibilityIdentifier("share-profile-" + (current?.name ?? "choose")).accessibilityLabel("Profile").accessibilityValue(Text(current?.name ?? "Choose"))
     }
 
     private var preview: some View {

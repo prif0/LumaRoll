@@ -128,16 +128,23 @@ final class EditorTests: XCTestCase {
         app.launch()
         let done = app.buttons["share-batch-done"]
         XCTAssertTrue(done.waitForExistence(timeout: 16))
-        waitUntilEnabled(done)
-        hit("share-profile")
+        func waitForProfile(_ name: String) {
+            if !app.buttons["share-profile-" + name].waitForExistence(timeout: 12) {
+                attachTree("Share profile")
+                XCTFail("Profile selection did not stay on " + name)
+            }
+            waitUntilEnabled(done)
+        }
+        waitForProfile("Framed")
+        hit("share-profile-Framed")
         hit("Square")
-        waitUntilEnabled(done)
-        hit("share-profile")
+        waitForProfile("Square")
+        hit("share-profile-Square")
         hit("Framed")
-        waitUntilEnabled(done)
+        waitForProfile("Framed")
         hit("Next photo")
         XCTAssertTrue(app.staticTexts["2 of 2"].waitForExistence(timeout: 6))
-        waitUntilEnabled(done)
+        waitForProfile("Framed")
         capture("35-ShareBatch")
         done.tap()
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
@@ -230,9 +237,12 @@ final class EditorTests: XCTestCase {
         let time = app.staticTexts["playback-time"]
         let advances = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH '0:01' OR label BEGINSWITH '0:02'"), object: time)
         XCTAssertEqual(XCTWaiter.wait(for: [advances], timeout: 8), .completed)
-        hit("play")
+        // The 3-second clip may end while XCTest is resolving a fresh query.
+        // Reuse the original control, and pause the replay if the tap landed after EOF.
+        play.tap()
+        if play.label == "Pause clip" { play.tap() }
         let paused = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Play clip'"), object: play)
-        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 5), .completed)
+        XCTAssertEqual(XCTWaiter.wait(for: [paused], timeout: 9), .completed)
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 

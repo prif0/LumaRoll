@@ -17,6 +17,11 @@ final class EditorTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 14), .completed, control.description)
     }
 
+    private func waitForState(_ element: XCUIElement, _ predicate: String, timeout: TimeInterval) -> Bool {
+        let condition = XCTNSPredicateExpectation(predicate: NSPredicate(format: predicate), object: element)
+        return XCTWaiter.wait(for: [condition], timeout: timeout) == .completed
+    }
+
     private func hit(_ id: String) {
         let control = app.buttons[id].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 8), "Missing \(id)")
@@ -97,13 +102,26 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(app.buttons["share-files"].waitForExistence(timeout: 8))
         capture("28-Copies")
         hit("close-export")
-        XCTAssertTrue(app.buttons["batch-bold"].waitForExistence(timeout: 8))
-        hit("smart-apply")
+        XCTAssertTrue(waitForState(app.buttons["close-export"], "exists == false", timeout: 12))
+        let apply = app.buttons["smart-apply"]
+        waitUntilEnabled(apply)
+        XCTAssertTrue(app.buttons["batch-bold"].isSelected)
+        capture("41-BeforeSave")
+        apply.tap()
         let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
             .matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
-        if permission.waitForExistence(timeout: 5) { permission.tap() }
-        XCTAssertTrue(app.buttons["smart-batch"].waitForExistence(timeout: 20))
-        XCTAssertTrue(app.buttons["smart-bold"].isSelected)
+        if permission.waitForExistence(timeout: 12) { permission.tap() }
+        // A sheet can expose elements of the underlying editor while it is
+        // animating or saving. Wait for the transaction and dismissal first.
+        let closed = waitForState(apply, "exists == false", timeout: 45)
+        let bold = app.buttons["smart-bold"]
+        let updated = waitForState(bold, "exists == true AND selected == true", timeout: 12)
+        capture("42-AfterSave")
+        if !closed || !updated { attachTree("Smart save result") }
+        XCTAssertTrue(closed, "Batch sheet did not dismiss after saving")
+        XCTAssertTrue(updated, "Saved Smart settings did not reach the editor")
+        XCTAssertTrue(app.buttons["smart-batch"].isHittable)
+        XCTAssertTrue(bold.isSelected)
         hit("workspace-menu")
         hit("Full editor")
         XCTAssertTrue(app.buttons["tool-Adjust"].waitForExistence(timeout: 5))

@@ -334,6 +334,16 @@ struct ExportView: View {
     let store: MediaStore
     @State private var format = PhotoFormat.jpeg
     @State private var photoSize = PhotoSize.full
+    @State private var ai: Bool
+    @State private var intensity = 0.55
+    @State private var tileProgress = 0.0
+
+    init(items: [Project], all: [Project], store: MediaStore, ai: Bool = false) {
+        self.items = items
+        self.all = all
+        self.store = store
+        _ai = State(initialValue: ai)
+    }
     @State private var task: Task<Void, Never>?
     @State private var progress = ""
     @State private var failure: String?
@@ -363,8 +373,27 @@ struct ExportView: View {
                             ForEach(PhotoFormat.allCases) { kind in Text(kind.rawValue).tag(kind) }
                         }.pickerStyle(.segmented).disabled(task != nil)
                     }
+                    if hasImages {
+                        VStack(alignment: .leading, spacing: 9) {
+                            Toggle(isOn: $ai) {
+                                Label("AI Upscale 2×", systemImage: "sparkles")
+                                    .font(.headline)
+                            }.tint(Palette.gold).accessibilityIdentifier("ai-toggle")
+                            if ai {
+                                HStack {
+                                    Text("Natural")
+                                    Slider(value: $intensity, in: 0.2...1, step: 0.05)
+                                        .accessibilityLabel("AI detail").accessibilityIdentifier("ai-detail")
+                                    Text("Crisp")
+                                }.font(.caption)
+                                Text("Real-ESRGAN runs on this iPhone. Best for small photos. Fine details and text can change. Up to 12.5 MP input, 4096 px per side.")
+                                    .font(.footnote).foregroundStyle(Palette.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.disabled(task != nil)
+                    }
                     VStack(spacing: 5) {
-                        if hasImages {
+                        if hasImages && !ai {
                             Menu {
                                 Picker("Longest photo edge", selection: $photoSize) {
                                     ForEach(PhotoSize.allCases, id: \.self) { size in Text(size.rawValue).tag(size) }
@@ -392,7 +421,8 @@ struct ExportView: View {
                                 .font(.headline).frame(maxWidth: .infinity, minHeight: 45)
                         }.accessibilityIdentifier("share-files")
                     } else {
-                        ProgressView().padding(.top, 5)
+                        if ai && tileProgress > 0 { ProgressView(value: tileProgress) }
+                        else { ProgressView().padding(.top, 5) }
                         Text(progress).font(.subheadline)
                         Button("Cancel export", role: .cancel) { task?.cancel() }.disabled(saving).frame(minHeight: 44)
                     }
@@ -406,7 +436,7 @@ struct ExportView: View {
                 }
             }
         }
-        .presentationDetents([.fraction(0.76), .large])
+        .presentationDetents(ai ? [.large] : [.fraction(0.76), .large])
         .interactiveDismissDisabled(task != nil)
         .sheet(item: $share, onDismiss: cleanup) { payload in ShareFiles(files: payload.files) }
         .onDisappear { if share == nil { cleanup() } }
@@ -433,9 +463,14 @@ struct ExportView: View {
                 }
                 for (index, project) in items.enumerated() {
                     try Task.checkCancellation()
-                    progress = "Rendering \(index + 1) of \(items.count)"
+                    tileProgress = 0
+                    let action = ai && !project.isVideo ? "Upscaling" : "Rendering"
+                    progress = "\(action) \(index + 1) of \(items.count)"
                     let result = try await store.export(project, all: all, to: destination, format: format,
-                                                        index: index + 1, photoSize: photoSize)
+                                                        index: index + 1, photoSize: photoSize,
+                                                        detail: ai ? intensity : nil) { value in
+                        Task { @MainActor in tileProgress = value }
+                    }
                     files.append(result)
                 }
                 try Task.checkCancellation()

@@ -58,23 +58,33 @@ struct PhotoShareSheet: View {
                     if !busy {
                         if files.count > 1 { pageBar }
                         if !choices.isEmpty { picker }
-                        else { setup }
+                        else {
+                            Button("Add a crop profile") { showSetup = true }.frame(minHeight: 44)
+                        }
                     }
                 }
                 if busy {
                     Text(progress).font(.headline).monospacedDigit()
                     ProgressView().padding(.bottom, 12)
                 } else if !files.isEmpty {
-                    Text("Save new PNG copies to Photos. Originals stay unchanged.")
+                    Button(action: keepOriginals) {
+                        Label(inbox == nil ? "Copy for LumaRoll" : "Import to LumaRoll", systemImage: "square.and.arrow.down")
+                            .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                            .foregroundStyle(ink).background(gold, in: Capsule())
+                    }.accessibilityIdentifier("share-import")
+                    Text(inbox == nil ? "Then open LumaRoll → ☰ → Photos & Shortcuts → Paste."
+                         : "Switch to LumaRoll after import to edit these originals.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(action: save) {
-                        Text("Done (\(count))").font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .foregroundStyle(ink).background(gold, in: Capsule())
-                    }.disabled(current == nil || before || finished || image == nil)
-                        .opacity(current == nil || before || image == nil ? 0.4 : 1)
-                        .accessibilityIdentifier("share-batch-done")
+                    if !choices.isEmpty {
+                        Button(action: save) {
+                            Text("Done (\(count)) · Save copies to Photos").font(.subheadline.bold())
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .foregroundStyle(gold).background(.white.opacity(0.09), in: Capsule())
+                        }.disabled(current == nil || before || finished || image == nil)
+                            .opacity(current == nil || before || image == nil ? 0.4 : 1)
+                            .accessibilityIdentifier("share-batch-done")
+                    }
                 }
             }.padding(.horizontal, 18).padding(.bottom, 12)
             .background(ink.ignoresSafeArea())
@@ -96,10 +106,6 @@ struct PhotoShareSheet: View {
                                 manual = []
                                 selected = ShareProfiles.preferred(profiles)
                             }
-                        }
-                        if files.count == 1 {
-                            Button(inbox == nil ? "Copy photo" : "Add original to LumaRoll",
-                                   systemImage: "square.and.arrow.down") { keepOriginal() }
                         }
                     } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("More options").disabled(busy)
@@ -247,21 +253,40 @@ struct PhotoShareSheet: View {
         }
     }
 
-    private func keepOriginal() {
-        guard !busy, let url = files.first else { return }
-        do {
-            if let inbox {
-                try PhotoShareJob.sendToInbox(url, folder: inbox)
-            } else {
-                let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
-                guard size <= 20 * 1024 * 1024, let type = UTType(filenameExtension: url.pathExtension) else {
-                    errorText = "Too large to copy. Use Open File in Shortcuts."
-                    return
+    private func keepOriginals() {
+        guard !busy, !finished, files.count == count else { return }
+        progress = inbox == nil ? "Copying photos" : "Importing originals"
+        task = Task { @MainActor in
+            defer { task = nil }
+            do {
+                if let inbox {
+                    try await publish(files, to: inbox)
+                } else {
+                    var bytes = 0
+                    var items = [[String: Any]]()
+                    for url in files {
+                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                        bytes += size
+                        guard size > 0, bytes <= 20 * 1024 * 1024,
+                              let type = UTType(filenameExtension: url.pathExtension) else {
+                            errorText = "For more than 20 MB, use the Edit Photos in LumaRoll shortcut or import from the app."
+                            return
+                        }
+                        items.append([type.identifier: try Data(contentsOf: url, options: .mappedIfSafe)])
+                    }
+                    try Task.checkCancellation()
+                    UIPasteboard.general.setItems(items,
+                        options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 300)])
                 }
-                UIPasteboard.general.setItems([[type.identifier: try Data(contentsOf: url)]],
-                    options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 300)])
+                close(true)
+            } catch {
+                if Task.isCancelled { close(false) }
+                else { errorText = error.localizedDescription }
             }
-            close(true)
-        } catch { errorText = error.localizedDescription }
+        }
+    }
+
+    nonisolated private func publish(_ urls: [URL], to folder: URL) async throws {
+        try PhotoDelivery.publish(urls, in: folder)
     }
 }

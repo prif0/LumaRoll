@@ -88,6 +88,8 @@ final class Studio: ObservableObject {
     private var observer: Any?
     private var dirty = false
     private var incoming: [(PickedMedia,URL?,UUID?)] = []
+    @Published var receivedIDs = Set<UUID>()
+    private var deliveries = [URL]()
     private var draining = false
     private var staging = Set<URL>()
 
@@ -614,36 +616,91 @@ extension Studio {
     }
 
     func checkSharedPhotos() {
-        guard !locked, let dir = PhotoInbox.folder else { return }
-        let urls = (try? FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? []
+        guard !locked, store.root == MediaStore().root else { return }
+        checkDeliveries(in: PhotoInbox.local)
+        if let group = PhotoInbox.folder { checkDeliveries(in: group) }
+    }
+
+    func checkDeliveries(in dir: URL) {
+        guard !locked else { return }
+        let urls = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil,
+                                                                 options: .skipsHiddenFiles)) ?? []
         for url in urls {
-            guard let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent) else { continue }
-            if projects.contains(where:{$0.id == id}) {
-                try? FileManager.default.removeItem(at:url)
-            } else { receivePhoto(url,pending:true) }
+            guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
+            if url.pathExtension == "batch" {
+                if staging.insert(url).inserted { deliveries.append(url) }
+            } else if projects.contains(where: { $0.id == id }) {
+                try? FileManager.default.removeItem(at: url)
+            } else { receivePhoto(url, pending: true) }
         }
         drainIncoming()
     }
 
     func receivePaste(_ providers: [NSItemProvider]) {
-        guard let provider = providers.first, !locked else { return }
-        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url,_ in
-            let copied = url.flatMap { try? PickedMedia.copy($0,movie:false) }
-            Task { @MainActor in
-                guard let copied else { self.error = "No readable photo. Try sharing again."; return }
-                self.incoming.append((copied,nil,nil))
-                self.drainIncoming()
-            }
+        guard !providers.isEmpty, !locked else { return }
+        let job = PhotoShareJob()
+        Task {
+            defer { job.cleanUp() }
+            do {
+                let urls = try await job.stage(providers) { _ in }
+                try await Task.detached(priority: .userInitiated) {
+                    try PhotoDelivery.publish(urls, in: PhotoInbox.local)
+                }.value
+                checkDeliveries(in: PhotoInbox.local)
+            } catch { self.error = error.localizedDescription }
         }
     }
 
+    private func importDelivery(_ folder: URL) async {
+        defer { staging.remove(folder) }
+        var imported = [Project]()
+        var committed = false
+        defer { if !committed { for p in imported { try? store.remove(p) } } }
+        do {
+            let files = try PhotoDelivery.read(folder)
+            let known = Set(projects.map(\.id))
+            let startEdit = library.initialEdit(video: false)
+            for (i, pair) in files.enumerated() where !known.contains(pair.1) {
+                try Task.checkCancellation()
+                importMessage = "Importing \(i + 1) of \(files.count)"
+                let file = pair.0
+                let copy = try await Task.detached(priority: .userInitiated) {
+                    try PickedMedia.copy(file, movie: false)
+                }.value
+                var project = try await store.importFile(copy)
+                project.id = pair.1
+                project.edit = startEdit
+                imported.append(project)
+            }
+            try Task.checkCancellation()
+            if let first = imported.first {
+                var next = library
+                next.projects.insert(contentsOf: imported, at: 0)
+                next.activeProject = first.id
+                guard commit(next) else { return }
+                committed = true
+                receivedIDs.formUnion(imported.map(\.id))
+                showRoll = false
+                load()
+            }
+            try? FileManager.default.removeItem(at: folder)
+        } catch is CancellationError {
+            try? FileManager.default.removeItem(at: folder)
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
     private func drainIncoming() {
-        guard !draining, !locked, importMessage == nil, !incoming.isEmpty else { return }
+        guard !draining, !locked, importMessage == nil, !incoming.isEmpty || !deliveries.isEmpty else { return }
         draining = true
         pausePlayback()
         importMessage = "Opening shared photo"
         importTask = Task {
-            defer { importMessage = nil; draining = false }
+            defer { importMessage = nil; draining = false; drainIncoming() }
+            while !deliveries.isEmpty {
+                let folder = deliveries.removeFirst()
+                if Task.isCancelled { staging.remove(folder); continue }
+                await importDelivery(folder)
+            }
             while !incoming.isEmpty {
                 let (file,source,id) = incoming.removeFirst()
                 defer { if let source { staging.remove(source) } }
@@ -659,7 +716,7 @@ extension Studio {
                         if let source { try? FileManager.default.removeItem(at:source) }
                         showRoll = false
                         load()
-                        flash("Photo added to LumaRoll")
+                        receivedIDs.insert(project.id)
                     } else { try? store.remove(project) }
                 } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
             }

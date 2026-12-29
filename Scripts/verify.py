@@ -23,6 +23,9 @@ def verify(path):
         assert info["UIDeviceFamily"] == [1], f'Unexpected device family {info["UIDeviceFamily"]}'
         assert prefix + "Assets.car" in names
         assert prefix + "Amalfi.png" in names
+        assert prefix + "RealESRGAN.txt" in names
+        assert any(p.startswith(prefix + "PhotoDetail.mlmodelc/") for p in names)
+        assert not any("PhotoDetail.mlmodelc" in p and "PlugIns/" in p for p in names)
         assert prefix + "PrivacyInfo.xcprivacy" in names
         assert not any("_CodeSignature/" in p or p.endswith((".mobileprovision", ".p12", ".xctest", ".mp4")) for p in names)
         extension = prefix + "PlugIns/LumaRollShare.appex/"

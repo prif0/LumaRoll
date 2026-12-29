@@ -2,6 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum PhotoInbox {
+    static let local = URL.applicationSupportDirectory.appendingPathComponent("PhotoInbox", isDirectory: true)
+    static let changed = Notification.Name("PhotoInboxChanged")
     static var folder: URL? {
         ShareProfiles.group?.appendingPathComponent("Incoming",isDirectory:true)
     }
@@ -18,8 +20,8 @@ struct ShareHelp: View {
                         Label("From Photos",systemImage:"photo.on.rectangle.angled").font(.headline)
                         Text("Select up to 50 screenshots in Photos and tap Share → LumaRoll. Choose Framed or another profile and tap Done to save new copies.")
                         Text("If a crop is missing, open Edit profiles → ••• → Copy crop for Photos. In the share sheet, use ••• → Add a crop profile and paste it once.")
-                        Text("For one original photo, use the share sheet’s ••• menu to import it into the editor or copy it.")
-                        Text("If you chose Copy photo, paste here within five minutes. Your current roll gets a separate, editable copy.")
+                        Text("To edit the originals, tap Import to LumaRoll, then switch back here. Choose an editor, a batch profile or AI Upscale.")
+                        Text("If you chose Copy for LumaRoll, paste here within five minutes. Your current roll gets a separate, editable copy.")
                         PasteButton(supportedContentTypes:[.image]) { providers in
                             studio.receivePaste(providers)
                             dismiss()
@@ -29,7 +31,7 @@ struct ShareHelp: View {
                     VStack(alignment:.leading,spacing:10) {
                         Label("Open directly with Shortcuts",systemImage:"arrow.up.forward.app").font(.headline)
                         Text("Create a shortcut called Edit in LumaRoll. Turn on Show in Share Sheet and accept Images.")
-                        Text("Add Open File. Choose Shortcut Input as the file and LumaRoll as the app. Run it from the photo’s Share menu.")
+                        Text("Add Edit Photos in LumaRoll. Set Images to Shortcut Input. Use that shortcut from Share to open the editor menu directly.")
                     }
                     Text("Your original stays in Photos. New photos use your roll’s import profile and default look.").font(.footnote).foregroundStyle(Palette.muted)
                 }.padding(22).frame(maxWidth:540,alignment:.leading)

@@ -151,7 +151,8 @@ struct MediaStore {
     }
 
     func export(_ project: Project, all: [Project], to folder: URL, format: PhotoFormat,
-                index: Int = 1, photoSize: PhotoSize = .full) async throws -> URL {
+                index: Int = 1, photoSize: PhotoSize = .full, detail: Double? = nil,
+                progress: @Sendable (Double) -> Void = { _ in }) async throws -> URL {
         var project = project
         if project.edit.needsMeter { project.meter = try await meter(for: project) }
         let sourceURL = try url(project)
@@ -170,7 +171,13 @@ struct MediaStore {
                                       companions: extras, meter: project.meter)
                 // Re-encoding must not carry camera IDs, original GPS or EXIF orientation
                 // into a shared file. Orientation has already been applied to the pixels.
-                let image = photoSize.apply(plan.render(source)).settingProperties([:])
+                let rendered = plan.render(source)
+                let image: CIImage
+                if let detail {
+                    image = try PhotoUpscaler.render(rendered, amount: detail, progress: progress).settingProperties([:])
+                } else {
+                    image = photoSize.apply(rendered).settingProperties([:])
+                }
                 try Task.checkCancellation()
                 switch format {
                 case .jpeg:

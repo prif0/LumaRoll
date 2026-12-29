@@ -30,8 +30,45 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
+    func testShareImportOpensFramedMenu() {
+        app.terminate()
+        app.launchArguments = ["-isolated-library", "-share-sheet-test", "-import-test"]
+        app.launch()
+        hit("share-import")
+        let ready = app.staticTexts["import-ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 25))
+        XCTAssertEqual(ready.label, "2 photos imported")
+        capture("38-ImportMenu")
+        hit("Apply Framed")
+        let done = app.buttons["smart-apply"]
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        waitUntilEnabled(done)
+        XCTAssertTrue(done.label.contains("2"))
+        capture("39-Framed")
+    }
+
+    func testDrawerEffectsAndUpscale() {
+        hit("workspace-menu")
+        XCTAssertTrue(app.buttons["Smart mode"].waitForExistence(timeout: 6))
+        capture("36-Drawer")
+        hit("Full editor")
+        hit("tool-Effects")
+        hit("effect-presets")
+        hit("Sun flare")
+        waitUntilEnabled(app.buttons["undo"])
+        capture("37-Effects")
+        hit("undo")
+        hit("workspace-menu")
+        hit("AI Upscale")
+        XCTAssertTrue(app.sliders["ai-detail"].waitForExistence(timeout: 10))
+        capture("40-AI")
+        hit("close-export")
+        hit("export")
+        XCTAssertTrue(app.buttons["photo-size"].waitForExistence(timeout: 6))
+    }
+
     func testSmartModeAndBatchEdit() {
-        hit("editor-mode")
+        hit("workspace-menu")
         hit("Smart mode")
         hit("smart-auto")
         hit("smart-lighter")
@@ -65,7 +102,7 @@ final class EditorTests: XCTestCase {
         if permission.waitForExistence(timeout: 5) { permission.tap() }
         XCTAssertTrue(app.buttons["smart-batch"].waitForExistence(timeout: 20))
         XCTAssertTrue(app.buttons["smart-bold"].isSelected)
-        hit("editor-mode")
+        hit("workspace-menu")
         hit("Full editor")
         XCTAssertTrue(app.buttons["tool-Adjust"].waitForExistence(timeout: 5))
     }
@@ -102,7 +139,6 @@ final class EditorTests: XCTestCase {
         XCTAssertFalse(app.buttons["Studio & frames"].exists)
         for theme in ["Deep black", "Light charcoal", "Original dark"] {
             hit("workspace-menu")
-            hit("Appearance")
             hit(theme)
             XCTAssertTrue(app.buttons["tool-Crop"].waitForExistence(timeout: 5))
             if theme != "Original dark" { capture(theme == "Deep black" ? "32-Black" : "33-Charcoal") }

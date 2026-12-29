@@ -417,7 +417,7 @@ struct DialsPanel: View {
                         }.font(.caption).frame(minHeight: 44).accessibilityIdentifier("restore-focus")
                     }
                 } else if effects {
-                    Text("Textures & light").font(.subheadline.weight(.semibold))
+                    EffectMenu(dial: $dial)
                 } else {
                     QuickFixMenu { dial = $0 }
                 }
@@ -435,6 +435,7 @@ struct DialsPanel: View {
                 }.font(.caption).foregroundStyle(Palette.muted).frame(minHeight: 44)
             }.frame(height: 44).padding(.horizontal, 17)
             }
+            ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(set) { tool in
@@ -444,9 +445,14 @@ struct DialsPanel: View {
                             regionField = "Light"
                             dial = tool
                         }
+                            .id(tool)
                             .accessibilityIdentifier("dial-\(tool.rawValue)")
                     }
                 }.padding(.horizontal, 12)
+            }
+            .onChange(of: dial) { _, selected in
+                if effects { reader.scrollTo(selected, anchor: .center) }
+            }
             }
             adjustmentRail
         }

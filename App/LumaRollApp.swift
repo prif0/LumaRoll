@@ -24,7 +24,7 @@ struct LumaRollApp: App {
         WindowGroup {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-share-sheet-test") {
-                ShareSheetFixture()
+                ShareSheetFixture().environmentObject(studio)
             } else {
                 editor
             }
@@ -40,6 +40,7 @@ struct LumaRollApp: App {
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)
                 .onAppear { studio.load(); studio.checkSharedPhotos() }
+                .onReceive(NotificationCenter.default.publisher(for: PhotoInbox.changed)) { _ in studio.checkSharedPhotos() }
                 .onOpenURL { url in studio.receivePhoto(url) }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { studio.checkSharedPhotos() } else {
@@ -52,6 +53,9 @@ struct LumaRollApp: App {
 
 #if DEBUG
 private struct ShareSheetFixture: View {
+    @EnvironmentObject private var studio: Studio
+    @State private var folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let importing = ProcessInfo.processInfo.arguments.contains("-import-test")
     @State private var saved = false
     @State private var providers: [NSItemProvider] = (0..<2).compactMap { _ in
         guard let file = Bundle.main.url(forResource: "Amalfi", withExtension: "png") else { return nil }
@@ -67,9 +71,19 @@ private struct ShareSheetFixture: View {
         EditProfile(name: "Framed", scope: .crop, source: Edit(crop: Crop(content: CGRect(x: 0, y: 0.24, width: 1, height: 0.52))))
     ]
     var body: some View {
-        if saved { Text("Batch saved").accessibilityIdentifier("share-finished") }
+        if saved && importing {
+            Editor().preferredColorScheme(.dark).tint(Palette.gold)
+                .onAppear { studio.load(); studio.checkDeliveries(in: folder) }
+        } else if saved { Text("Batch saved").accessibilityIdentifier("share-finished") }
         else {
-            PhotoShareSheet(providers: providers, profiles: crops, inbox: nil) { saved = $0 }
+            PhotoShareSheet(providers: providers, profiles: crops, inbox: importing ? folder : nil) { success in
+                if importing {
+                    var next = studio.library
+                    next.profiles = crops
+                    studio.commit(next)
+                }
+                saved = success
+            }
         }
     }
 }
@@ -235,6 +249,9 @@ struct Editor: View {
     @State private var shareHelp = false
     @State private var smart = false
     @State private var smartBatch = false
+    @State private var sidebar = false
+    @State private var sharedSelection = Set<UUID>()
+    @State private var upscale = false
     @State private var profiles = false
     @State private var batchSource: BatchSource = .smart
 
@@ -251,6 +268,7 @@ struct Editor: View {
                     if smart {
                         SmartPanel {
                             studio.pausePlayback()
+                            sharedSelection = []
                             batchSource = studio.clipboard.map(BatchSource.copied) ?? .smart
                             smartBatch = true
                         }
@@ -281,6 +299,10 @@ struct Editor: View {
         }
         .foregroundStyle(Palette.ink)
         .background(Palette.base.ignoresSafeArea())
+        .accessibilityHidden(sidebar || !studio.receivedIDs.isEmpty)
+        .allowsHitTesting(!sidebar && studio.receivedIDs.isEmpty)
+        .overlay { workspaceOverlay }
+        .onChange(of: studio.receivedIDs) { _, ids in if !ids.isEmpty { closeDrawer() } }
         .onChange(of: panel) { _, _ in studio.picker = nil }
         .onChange(of: studio.picker) { _, tool in if tool != nil { showingOriginal = false } }
         .onChange(of: showingOriginal) { _, value in if value { studio.picker = nil } }
@@ -299,14 +321,14 @@ struct Editor: View {
         .sheet(isPresented: $studio.showRoll) {
             RollView().modifier(StudioMessages())
         }
-        .sheet(isPresented: $smartBatch) { [batchSource] in
-            SmartBatch(initial: studio.edit.autoTone ?? AutoTone(), source: batchSource).modifier(StudioMessages())
+        .sheet(isPresented: $smartBatch) { [batchSource, sharedSelection] in
+            SmartBatch(initial: studio.edit.autoTone ?? AutoTone(), source: batchSource, selection: sharedSelection).modifier(StudioMessages())
         }
         .sheet(isPresented: $profiles) {
             ProfileShelf(scope: .full).modifier(StudioMessages())
         }
-        .sheet(isPresented: $studio.showExport) {
-            ExportView(items: studio.exportList, all: studio.projects, store: studio.store)
+        .sheet(isPresented: $studio.showExport, onDismiss: { upscale = false }) { [upscale] in
+            ExportView(items: studio.exportList, all: studio.projects, store: studio.store, ai: upscale)
         }
         .sheet(isPresented: $showText) { CaptionView(design: studio.edit.design) }
         .sheet(isPresented: $showDesign) { DesignOptions() }
@@ -333,37 +355,61 @@ struct Editor: View {
         .modifier(StudioMessages())
     }
 
+    private func closeDrawer() {
+        withAnimation(reducedMotion ? nil : .easeOut(duration: 0.2)) { sidebar = false }
+    }
+
+    private func navigate(_ item: WorkspaceDrawer.Destination) {
+        closeDrawer()
+        switch item {
+        case .editor: changeMode(false)
+        case .smart: changeMode(true)
+        case .batch:
+            sharedSelection = []
+            batchSource = studio.clipboard.map(BatchSource.copied) ?? (smart ? .smart : .current(studio.edit))
+            smartBatch = true
+        case .profiles: profiles = true
+        case .design: changeMode(false); panel = .design
+        case .share: shareHelp = true
+        case .upscale:
+            if let project = studio.current { upscale = true; studio.export([project]) }
+        }
+    }
+
     private var workspaceMenu: some View {
-        Menu {
-            Button("Batch Edit", systemImage: "square.stack") {
-                studio.pausePlayback()
-                batchSource = studio.clipboard.map(BatchSource.copied) ?? (smart ? .smart : .current(studio.edit))
-                smartBatch = true
-            }.disabled(!studio.editable)
-            Button("Edit profiles", systemImage: "folder") {
-                studio.pausePlayback()
-                profiles = true
-            }.disabled(!studio.editable)
-            Button("Studio & frames", systemImage: "square.on.square") {
-                changeMode(false)
-                panel = .design
-            }.disabled(!studio.editable)
-            Button("Photos & Shortcuts", systemImage: "square.and.arrow.down") { shareHelp = true }
-            Menu("Appearance") {
-                ForEach(WorkspaceTheme.allCases, id: \.self) { option in
-                    Button {
-                        AppearanceSettings.shared.theme = option
-                    } label: {
-                        if AppearanceSettings.shared.theme == option {
-                            Label(option.rawValue, systemImage: "checkmark")
-                        } else { Text(option.rawValue) }
-                    }
+        IconButton("Workspace menu", "line.3.horizontal") {
+            studio.pausePlayback()
+            withAnimation(reducedMotion ? nil : .easeOut(duration: 0.22)) { sidebar = true }
+        }.modifier(ControlGlass()).accessibilityIdentifier("workspace-menu")
+    }
+
+    @ViewBuilder private var workspaceOverlay: some View {
+        if sidebar {
+            Color.black.opacity(0.52).ignoresSafeArea().onTapGesture { closeDrawer() }
+                .accessibilityHidden(true).transition(.opacity)
+            GeometryReader { bounds in
+                WorkspaceDrawer(smart: smart, editable: studio.editable, photo: !studio.hasVideo,
+                                close: closeDrawer, open: navigate)
+                    .frame(width: min(352, bounds.size.width * 0.86), height: bounds.size.height)
+            }.transition(reducedMotion ? .opacity : .move(edge: .leading))
+        } else if !studio.receivedIDs.isEmpty {
+            ReceivedMenu { action in
+                let ids = studio.receivedIDs
+                studio.receivedIDs = []
+                switch action {
+                case .edit: changeMode(false)
+                case .smart: changeMode(true)
+                case .batch(let source):
+                    sharedSelection = ids
+                    batchSource = source
+                    smartBatch = true
+                case .upscale:
+                    let photos = studio.library.projects.filter { ids.contains($0.id) }
+                    if !photos.isEmpty { upscale = true; studio.export(photos) }
+                case .close: break
                 }
             }
-        } label: {
-            Image(systemName: "line.3.horizontal").font(.system(size: 19, weight: .medium))
-                .foregroundStyle(Palette.ink).frame(width: 44, height: 44).modifier(ControlGlass())
-        }.accessibilityLabel("Workspace menu").accessibilityIdentifier("workspace-menu")
+        }
     }
 
     private var header: some View {
@@ -375,17 +421,9 @@ struct Editor: View {
             }.accessibilityIdentifier("library").keyboardShortcut("l")
             ImportButton()
             Spacer(minLength: 2)
-            Menu {
-                Button("Photos & Shortcuts", systemImage: "square.and.arrow.down") { shareHelp = true }
-                Button("Full editor", systemImage: smart ? "slider.horizontal.3" : "checkmark") { changeMode(false) }
-                Button("Smart mode", systemImage: smart ? "checkmark" : "wand.and.stars") { changeMode(true) }
-            } label: {
-                HStack(spacing: 5) {
-                    Text(smart ? "Smart" : "LumaRoll").font(.system(.title2, design: .serif, weight: .semibold).italic())
-                        .tracking(-0.65).lineLimit(1).minimumScaleFactor(0.68)
-                    Image(systemName: "chevron.down").font(.caption.bold())
-                }.foregroundStyle(smart ? Palette.gold : Palette.ink).frame(minHeight: 44)
-            }.accessibilityIdentifier("editor-mode")
+            Text(smart ? "Smart" : "LumaRoll").font(.system(.title2, design: .serif, weight: .semibold).italic())
+                .tracking(-0.65).lineLimit(1).minimumScaleFactor(0.68)
+                .foregroundStyle(smart ? Palette.gold : Palette.ink).frame(minHeight: 44)
             Spacer(minLength: 4)
             Button {
                 if let project = studio.current { studio.export([project]) }

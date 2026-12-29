@@ -133,14 +133,4 @@ final class PhotoShareJob {
             }
         }
     }
-
-    static func sendToInbox(_ source: URL, folder: URL) throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = UUID().uuidString + "." + source.pathExtension
-        let stage = folder.appendingPathComponent("." + name)
-        defer { try? fm.removeItem(at: stage) }
-        try fm.copyItem(at: source, to: stage)
-        try fm.moveItem(at: stage, to: folder.appendingPathComponent(name))
-    }
 }

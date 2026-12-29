@@ -100,12 +100,12 @@ final class EditorTests: XCTestCase {
 
     func testAppearanceAndCopiedBatch() {
         XCTAssertFalse(app.buttons["Studio & frames"].exists)
-        for theme in ["Deep black", "Light charcoal", "Original"] {
+        for theme in ["Deep black", "Light charcoal", "Original dark"] {
             hit("workspace-menu")
             hit("Appearance")
             hit(theme)
             XCTAssertTrue(app.buttons["tool-Crop"].waitForExistence(timeout: 5))
-            if theme != "Original" { capture(theme == "Deep black" ? "32-Black" : "33-Charcoal") }
+            if theme != "Original dark" { capture(theme == "Deep black" ? "32-Black" : "33-Charcoal") }
         }
         hit("tool-Crop")
         hit("crop-1:1")

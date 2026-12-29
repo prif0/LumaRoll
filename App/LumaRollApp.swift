@@ -38,7 +38,7 @@ struct LumaRollApp: App {
 }
 
 enum WorkspaceTheme: String, CaseIterable {
-    case classic = "Original", black = "Deep black", charcoal = "Light charcoal"
+    case classic = "Original dark", black = "Deep black", charcoal = "Light charcoal"
 
     var base: Color {
         switch self {

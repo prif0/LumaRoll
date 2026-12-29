@@ -13,7 +13,7 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 ## Edit
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.
-- Open the top-left menu for **Appearance** (Original, Deep black, Light charcoal), **Studio & frames**, **Edit profiles** and **Batch Edit**.
+- Open the top-left menu for **Appearance** (Original dark, Deep black, Light charcoal), **Studio & frames**, **Edit profiles** and **Batch Edit**.
 - In **Crop → Profiles → Set screenshot edges**, drag the four sides or use the slider. Detect black bars handles solid borders. Use crop starts a fresh crop of the upright source. Save current settings as **Crop only** and name it Framed. In its options, turn on **Use for new photos** in a dedicated roll. Every new photo in that roll gets the profile, so use a separate roll for other photos. The edges scale with image dimensions. Different screenshot layouts may need separate profiles.
 - Use **… → Copy edits**, then **Batch Edit**. Choose **Look + crop** to preserve local brush strokes, captions and layout, or **Entire edit** to include them. Profiles save a reusable snapshot. Auto settings adapt to each photo. Timing and audio stay with each clip. The batch preview is for photos.
 - Select photos or import with **+**. Use **Show before** to compare. **Done** updates selected projects and saves full-resolution JPEG copies in Photos. Previous edits stay in Versions. **More** offers applying to projects only or exporting without changing projects. Cancelling a batch keeps new imports in the roll.

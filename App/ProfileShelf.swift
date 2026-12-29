@@ -27,7 +27,8 @@ struct ProfileShelf: View {
                         Label("Save current settings", systemImage: "plus")
                     }.accessibilityIdentifier("save-profile")
                 } footer: {
-                    Text("For Framed, set the edges once and save a crop profile. Turn it on for new photos in this roll to crop on import.")
+                    Text("Save a crop for Framed. Tap ••• beside it to crop new photos in this roll automatically.")
+                        .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                 }
                 Section("My profiles") {
                     if (studio.library.profiles ?? []).isEmpty {
@@ -69,7 +70,7 @@ struct ProfileShelf: View {
                 set: { if !$0 { removing = nil } }), titleVisibility: .visible, presenting: removing) { item in
                 Button("Delete \(item.name)", role: .destructive) { studio.removeProfile(item.id) }
             } message: { _ in Text("Existing edits will stay in your rolls.") }
-        }.tint(Palette.gold)
+        }.lineLimit(nil).tint(Palette.gold)
     }
 
     private func row(_ value: EditProfile) -> some View {

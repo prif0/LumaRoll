@@ -240,7 +240,7 @@ struct SmartBatch: View {
 
     private var selectionBar: some View {
         HStack {
-            Button(selected == ids ? "Deselect all" : "Select all") {
+            Button(!selected.isEmpty && selected == ids ? "Deselect all" : "Select all") {
                 selected = selected == ids ? [] : ids
             }.disabled(photos.isEmpty).frame(minHeight: 44).accessibilityIdentifier("smart-all")
             Spacer()
@@ -248,7 +248,7 @@ struct SmartBatch: View {
                 .frame(minHeight: 44).disabled(selected.isEmpty).accessibilityIdentifier("batch-before")
             Spacer()
             ImportButton(photosOnly: true)
-        }.font(.subheadline)
+        }.font(.subheadline).lineLimit(1).minimumScaleFactor(0.75)
     }
 
     private var footer: some View {
@@ -282,7 +282,7 @@ struct SmartBatch: View {
                     sourcePicker
                     options
                     selectionBar
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 5)], spacing: 5) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: photos.count == 1 ? 260 : 130), spacing: 5)], spacing: 5) {
                         ForEach(photos) { photo in tile(photo) }
                     }
                 }
@@ -322,7 +322,7 @@ struct SmartBatch: View {
                         Button(photosSaved ? "Close" : "Cancel") { dismiss() }.disabled(task != nil)
                     }
                 }
-        }.tint(Palette.gold).preferredColorScheme(.dark)
+        }.lineLimit(nil).tint(Palette.gold).preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .interactiveDismissDisabled(task != nil || studio.importMessage != nil)
         .sheet(item: $copies) { snapshot in

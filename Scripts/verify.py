@@ -29,6 +29,9 @@ def verify(path):
         share = plistlib.loads(zf.read(extension+"Info.plist"))
         assert share["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".share"
         assert share["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services"
+        assert share["NSPhotoLibraryAddUsageDescription"]
+        rule = share["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"]
+        assert rule["NSExtensionActivationSupportsImageWithMaxCount"] == 50
         for key in ["CFBundleVersion", "CFBundleShortVersionString", "CFBundleSupportedPlatforms"]:
             assert share[key] == info[key], key
         assert info["CFBundleDocumentTypes"][0]["LSItemContentTypes"] == ["public.image"]

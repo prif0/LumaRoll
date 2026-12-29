@@ -22,6 +22,19 @@ struct LumaRollApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-share-sheet-test") {
+                ShareSheetFixture()
+            } else {
+                editor
+            }
+            #else
+            editor
+            #endif
+        }
+    }
+
+    private var editor: some View {
             Editor()
                 .environmentObject(studio)
                 .preferredColorScheme(.dark)
@@ -34,9 +47,33 @@ struct LumaRollApp: App {
                         studio.save()
                     }
                 }
+    }
+}
+
+#if DEBUG
+private struct ShareSheetFixture: View {
+    @State private var saved = false
+    @State private var providers: [NSItemProvider] = (0..<2).compactMap { _ in
+        guard let file = Bundle.main.url(forResource: "Amalfi", withExtension: "png") else { return nil }
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: "public.png", fileOptions: [], visibility: .all) { send in
+            send(file, false, nil)
+            return nil
+        }
+        return provider
+    }
+    private let crops = [
+        EditProfile(name: "Square", scope: .crop, source: Edit(crop: Crop(aspect: .square))),
+        EditProfile(name: "Framed", scope: .crop, source: Edit(crop: Crop(content: CGRect(x: 0, y: 0.24, width: 1, height: 0.52))))
+    ]
+    var body: some View {
+        if saved { Text("Batch saved").accessibilityIdentifier("share-finished") }
+        else {
+            PhotoShareSheet(providers: providers, profiles: crops, inbox: nil) { saved = $0 }
         }
     }
 }
+#endif
 
 enum WorkspaceTheme: String, CaseIterable {
     case classic = "Original dark", black = "Deep black", charcoal = "Light charcoal"

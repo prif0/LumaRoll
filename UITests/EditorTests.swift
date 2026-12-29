@@ -122,6 +122,30 @@ final class EditorTests: XCTestCase {
         XCTAssertTrue(app.buttons["roll-done"].waitForExistence(timeout: 6))
     }
 
+    func testZShareSheetFramedBatchSavesCopies() {
+        app.terminate()
+        app.launchArguments = ["-isolated-library", "-share-sheet-test"]
+        app.launch()
+        let done = app.buttons["share-batch-done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 16))
+        waitUntilEnabled(done)
+        hit("share-profile")
+        hit("Square")
+        waitUntilEnabled(done)
+        hit("share-profile")
+        hit("Framed")
+        waitUntilEnabled(done)
+        hit("Next photo")
+        XCTAssertTrue(app.staticTexts["2 of 2"].waitForExistence(timeout: 6))
+        waitUntilEnabled(done)
+        capture("35-ShareBatch")
+        done.tap()
+        let permission = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+        if permission.waitForExistence(timeout: 5) { permission.tap() }
+        XCTAssertTrue(app.staticTexts["share-finished"].waitForExistence(timeout: 30))
+    }
+
     func testPhotoBrushAndUndo() {
         hit("more")
         hit("Brush")

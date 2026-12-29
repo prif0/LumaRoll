@@ -9,8 +9,8 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: "1.12.0"
-    CURRENT_PROJECT_VERSION: 14
+    MARKETING_VERSION: "1.13.0"
+    CURRENT_PROJECT_VERSION: 15
     CODE_SIGN_STYLE: Automatic
     SUPPORTS_MACCATALYST: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -20,6 +20,7 @@ targets:
     platform: iOS
     sources:
       - App
+      - Shared
     dependencies:
       - target: LumaRollShare
         embed: true
@@ -41,7 +42,16 @@ targets:
   LumaRollShare:
     type: app-extension
     platform: iOS
-    sources: [Share, App/PrivacyInfo.xcprivacy]
+    sources:
+      - Share
+      - Shared
+      - App/PrivacyInfo.xcprivacy
+      - App/Model.swift
+      - App/Renderer.swift
+      - App/Artwork.swift
+      - App/AutoTone.swift
+      - App/ColorLab.swift
+      - App/PaintStroke.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.prif0.lumaroll.share

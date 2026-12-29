@@ -93,6 +93,15 @@ struct ProfileShelf: View {
                 Button("Batch Edit", systemImage: "square.stack") { batch = value }
                 Button(active ? "Stop applying on import" : "Use for new photos in \(roll.name)",
                        systemImage: "photo.badge.plus") { studio.setPhotoProfile(active ? nil : value.id) }
+                if value.scope == .crop || value.edit.crop != Crop() {
+                    Button("Copy crop for Photos", systemImage: "doc.on.doc") {
+                        if let code = try? ShareProfiles.code(value) {
+                            UIPasteboard.general.setItems([["public.utf8-plain-text": code]],
+                                options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 300)])
+                            studio.flash("Crop copied for 5 minutes")
+                        }
+                    }
+                }
                 Button("Rename", systemImage: "pencil") { renaming = value; replacement = value.name }
                 Button("Delete", systemImage: "trash", role: .destructive) { removing = value }
             } label: {

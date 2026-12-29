@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 
 enum PhotoInbox {
     static var folder: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.app.prif0.lumaroll")?.appendingPathComponent("Incoming",isDirectory:true)
+        ShareProfiles.group?.appendingPathComponent("Incoming",isDirectory:true)
     }
 }
 
@@ -16,8 +16,10 @@ struct ShareHelp: View {
                 VStack(alignment:.leading,spacing:24) {
                     VStack(alignment:.leading,spacing:10) {
                         Label("From Photos",systemImage:"photo.on.rectangle.angled").font(.headline)
-                        Text("Select one photo, tap Share and choose LumaRoll. Look in More if it’s hidden.")
-                        Text("If you chose Copy, paste here within five minutes. Your current roll gets a separate, editable copy.")
+                        Text("Select up to 50 screenshots in Photos and tap Share → LumaRoll. Choose Framed or another profile and tap Done to save new copies.")
+                        Text("If a crop is missing, open Edit profiles → ••• → Copy crop for Photos. In the share sheet, use ••• → Add a crop profile and paste it once.")
+                        Text("For one original photo, use the share sheet’s ••• menu to import it into the editor or copy it.")
+                        Text("If you chose Copy photo, paste here within five minutes. Your current roll gets a separate, editable copy.")
                         PasteButton(supportedContentTypes:[.image]) { providers in
                             studio.receivePaste(providers)
                             dismiss()

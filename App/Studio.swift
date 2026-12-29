@@ -95,10 +95,20 @@ final class Studio: ObservableObject {
         self.store = store
         do {
             library = try store.read()
+            syncShareProfiles()
         } catch {
             library = Library()
             locked = true
             self.error = StudioError.invalidLibrary.localizedDescription
+        }
+    }
+
+    private func syncShareProfiles() {
+        guard store.root == MediaStore().root, let group = ShareProfiles.group else { return }
+        do { try ShareProfiles.write(library.profiles ?? [], to: group) }
+        catch {
+            try? FileManager.default.removeItem(at: group.appendingPathComponent("ShareProfiles.json"))
+            notice = "Profile sync unavailable. Use Copy crop for Photos."
         }
     }
 
@@ -315,7 +325,9 @@ final class Studio: ObservableObject {
         guard !locked else { return false }
         do {
             try store.write(next)
+            let sync = next.profiles != library.profiles
             library = next
+            if sync { syncShareProfiles() }
             dirty = false
             return true
         } catch { self.error = error.localizedDescription; return false }

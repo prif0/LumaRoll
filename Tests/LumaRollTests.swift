@@ -30,6 +30,31 @@ final class LumaRollTests: XCTestCase {
         return try XCTUnwrap(try Images.bitmap(small).dataProvider?.data) as Data
     }
 
+    @MainActor
+    func testSharedPhotoUsesRollProfileAndDoesNotDuplicate() async throws {
+        var library = Library()
+        let crop = Crop(aspect: .square, zoom: 1.3)
+        let profile = EditProfile(name: "Framed", scope: .crop, source: Edit(crop: crop))
+        library.profiles = [profile]
+        library.rolls[0].photoProfileID = profile.id
+        try store.write(library)
+        let app = Studio(store: store)
+        let original = try store.url(sample)
+        let id = UUID()
+        let staging = temp.appendingPathComponent(id.uuidString).appendingPathExtension("png")
+        try FileManager.default.copyItem(at: original, to: staging)
+        app.receivePhoto(staging, pending: true)
+        app.receivePhoto(staging, pending: true)
+        for _ in 0..<240 where app.current?.id != id {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(app.current?.id, id)
+        XCTAssertEqual(app.edit.crop, crop)
+        XCTAssertEqual(try store.read().projects.count, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
     func testScreenshotInsetsAcrossResolutions() throws {
         var edges = ScreenshotInsets(nil)
         XCTAssertNil(edges.rect)

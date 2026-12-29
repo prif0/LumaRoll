@@ -1,5 +1,6 @@
 import SwiftUI
 import PhotosUI
+import UniformTypeIdentifiers
 import AVFoundation
 
 actor PreviewEngine {
@@ -86,6 +87,9 @@ final class Studio: ObservableObject {
     private var importTask: Task<Void, Never>?
     private var observer: Any?
     private var dirty = false
+    private var incoming: [(PickedMedia,URL?,UUID?)] = []
+    private var draining = false
+    private var staging = Set<URL>()
 
     init(store: MediaStore = MediaStore()) {
         self.store = store
@@ -500,6 +504,7 @@ final class Studio: ObservableObject {
         pausePlayback()
         importMessage = "Preparing import"
         importTask = Task {
+            defer { drainIncoming() }
             var files = [Project]()
             var failures = [String]()
             for (index, item) in items.enumerated() {
@@ -565,5 +570,87 @@ final class Studio: ObservableObject {
         save()
         exportList = projects
         showExport = true
+    }
+}
+
+extension Studio {
+    // MediaStore consumes its input. Always hand it a disposable copy.
+    func receivePhoto(_ url: URL, pending: Bool = false) {
+        guard !locked, url.isFileURL, !staging.contains(url) else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        staging.insert(url)
+        let identifier = pending ? UUID(uuidString:url.deletingPathExtension().lastPathComponent) : nil
+        Task {
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let media = try await Task.detached(priority:.userInitiated) { () throws -> PickedMedia in
+                    let props = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+                    guard props.isRegularFile == true, props.isSymbolicLink != true,
+                          let size = props.fileSize, size > 0, size <= 160_000_000,
+                          let type = UTType(filenameExtension:url.pathExtension), type.conforms(to:.image)
+                    else { throw StudioError.unreadable }
+                    return try PickedMedia.copy(url,movie:false)
+                }.value
+                if !pending { staging.remove(url) }
+                incoming.append((media,pending ? url : nil,identifier))
+                drainIncoming()
+            } catch {
+                staging.remove(url)
+                self.error = "Couldn’t open this image. Try a JPEG, PNG or HEIC photo up to 160 MB."
+            }
+        }
+    }
+
+    func checkSharedPhotos() {
+        guard !locked, let dir = PhotoInbox.folder else { return }
+        let urls = (try? FileManager.default.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? []
+        for url in urls {
+            guard let id = UUID(uuidString:url.deletingPathExtension().lastPathComponent) else { continue }
+            if projects.contains(where:{$0.id == id}) {
+                try? FileManager.default.removeItem(at:url)
+            } else { receivePhoto(url,pending:true) }
+        }
+        drainIncoming()
+    }
+
+    func receivePaste(_ providers: [NSItemProvider]) {
+        guard let provider = providers.first, !locked else { return }
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url,_ in
+            let copied = url.flatMap { try? PickedMedia.copy($0,movie:false) }
+            Task { @MainActor in
+                guard let copied else { self.error = "No readable photo. Try sharing again."; return }
+                self.incoming.append((copied,nil,nil))
+                self.drainIncoming()
+            }
+        }
+    }
+
+    private func drainIncoming() {
+        guard !draining, !locked, importMessage == nil, !incoming.isEmpty else { return }
+        draining = true
+        pausePlayback()
+        importMessage = "Opening shared photo"
+        importTask = Task {
+            defer { importMessage = nil; draining = false }
+            while !incoming.isEmpty {
+                let (file,source,id) = incoming.removeFirst()
+                defer { if let source { staging.remove(source) } }
+                if Task.isCancelled { try? FileManager.default.removeItem(at:file.url); continue }
+                do {
+                    var project = try await store.importFile(file)
+                    if let id { project.id = id }
+                    project.edit = library.initialEdit(video: false)
+                    var next = library
+                    next.projects.insert(project,at:0)
+                    next.activeProject = project.id
+                    if commit(next) {
+                        if let source { try? FileManager.default.removeItem(at:source) }
+                        showRoll = false
+                        load()
+                        flash("Photo added to LumaRoll")
+                    } else { try? store.remove(project) }
+                } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+            }
+        }
     }
 }

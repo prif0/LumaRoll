@@ -25,6 +25,20 @@ def verify(path):
         assert prefix + "Amalfi.png" in names
         assert prefix + "PrivacyInfo.xcprivacy" in names
         assert not any("_CodeSignature/" in p or p.endswith((".mobileprovision", ".p12", ".xctest", ".mp4")) for p in names)
+        extension = prefix + "PlugIns/LumaRollShare.appex/"
+        share = plistlib.loads(zf.read(extension+"Info.plist"))
+        assert share["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".share"
+        assert share["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services"
+        for key in ["CFBundleVersion", "CFBundleShortVersionString", "CFBundleSupportedPlatforms"]:
+            assert share[key] == info[key], key
+        assert info["CFBundleDocumentTypes"][0]["LSItemContentTypes"] == ["public.image"]
+        payload = zf.read(extension + share["CFBundleExecutable"])
+        assert struct.unpack_from("<II",payload) == (0xfeedfacf,0x0100000c)
+        pos = 32
+        for _ in range(struct.unpack_from("<I",payload,16)[0]):
+            kind, size = struct.unpack_from("<II",payload,pos)
+            assert kind != 0x1d and 8 <= size <= len(payload) - pos
+            pos += size
         executable = prefix + info["CFBundleExecutable"]
         assert (zf.getinfo(executable).external_attr >> 16) & 0o111, "Executable bit missing"
         binary = zf.read(executable)

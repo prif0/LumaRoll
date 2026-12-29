@@ -9,8 +9,8 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: "1.11.0"
-    CURRENT_PROJECT_VERSION: 13
+    MARKETING_VERSION: "1.12.0"
+    CURRENT_PROJECT_VERSION: 14
     CODE_SIGN_STYLE: Automatic
     SUPPORTS_MACCATALYST: NO
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -20,9 +20,14 @@ targets:
     platform: iOS
     sources:
       - App
+    dependencies:
+      - target: LumaRollShare
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.prif0.lumaroll
+        INFOPLIST_FILE: Config/App.plist
+        CODE_SIGN_ENTITLEMENTS: Config/Shared.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_KEY_CFBundleDisplayName: LumaRoll
@@ -33,6 +38,18 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+  LumaRollShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share, App/PrivacyInfo.xcprivacy]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.prif0.lumaroll.share
+        INFOPLIST_FILE: Config/Share.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Shared.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
   LumaRollTests:
     type: bundle.unit-test
     platform: iOS

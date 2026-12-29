@@ -26,9 +26,10 @@ struct LumaRollApp: App {
                 .environmentObject(studio)
                 .preferredColorScheme(.dark)
                 .tint(Palette.gold)
-                .onAppear { studio.load() }
+                .onAppear { studio.load(); studio.checkSharedPhotos() }
+                .onOpenURL { url in studio.receivePhoto(url) }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase != .active {
+                    if phase == .active { studio.checkSharedPhotos() } else {
                         studio.pausePlayback()
                         studio.save()
                     }
@@ -194,6 +195,7 @@ struct Editor: View {
     @State private var showClips = false
     @State private var review: ReviewPage?
     @State private var painting = false
+    @State private var shareHelp = false
     @State private var smart = false
     @State private var smartBatch = false
     @State private var profiles = false
@@ -256,6 +258,7 @@ struct Editor: View {
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime)) {
             studio.playbackEnded($0, failed: true)
         }
+        .sheet(isPresented: $shareHelp) { ShareHelp().environmentObject(studio) }
         .sheet(isPresented: $studio.showRoll) {
             RollView().modifier(StudioMessages())
         }
@@ -308,6 +311,7 @@ struct Editor: View {
                 changeMode(false)
                 panel = .design
             }.disabled(!studio.editable)
+            Button("Photos & Shortcuts", systemImage: "square.and.arrow.down") { shareHelp = true }
             Menu("Appearance") {
                 ForEach(WorkspaceTheme.allCases, id: \.self) { option in
                     Button {
@@ -335,6 +339,7 @@ struct Editor: View {
             ImportButton()
             Spacer(minLength: 2)
             Menu {
+                Button("Photos & Shortcuts", systemImage: "square.and.arrow.down") { shareHelp = true }
                 Button("Full editor", systemImage: smart ? "slider.horizontal.3" : "checkmark") { changeMode(false) }
                 Button("Smart mode", systemImage: smart ? "checkmark" : "wand.and.stars") { changeMode(true) }
             } label: {
@@ -490,6 +495,7 @@ struct Editor: View {
             Image(systemName: "photo.on.rectangle.angled").font(.system(size: 50)).foregroundStyle(Palette.gold)
             Text("Start a new edit").font(.system(.largeTitle, design: .serif))
             ImportButton(extended: true)
+            Button("Photos & Shortcuts") { shareHelp = true }.foregroundStyle(Palette.gold)
             Button("Try the sample photo") { studio.addSample() }.frame(minHeight: 44)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

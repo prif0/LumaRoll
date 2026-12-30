@@ -3,7 +3,7 @@ import CoreGraphics
 
 enum Panel: String, CaseIterable, Identifiable {
     case looks = "Looks", adjust = "Adjust", color = "HSL", texture = "Effects"
-    case crop = "Crop", design = "Studio", motion = "Video"
+    case crop = "Crop", pro = "Pro", design = "Studio", motion = "Video"
 
     var id: String { rawValue }
     var icon: String {
@@ -13,6 +13,7 @@ enum Panel: String, CaseIterable, Identifiable {
         case .color: return "circle.lefthalf.filled"
         case .texture: return "sparkles"
         case .crop: return "crop"
+        case .pro: return "square.3.layers.3d"
         case .design: return "square.on.square"
         case .motion: return "film"
         }
@@ -237,6 +238,7 @@ struct Edit: Codable, Equatable {
     var splitHeight: Double?
     var feather: Double?
     var strokes: [PaintStroke]?
+    var masks: [LocalMask]?
 
     subscript(dial: Dial) -> Double {
         get { values[dial] ?? 0 }

@@ -46,6 +46,27 @@ final class PhotoGradeTests: XCTestCase {
         add(file)
     }
 
+    func testCanopyOnRealPhotos() throws {
+        var photos = [CIImage]()
+        var captions = [String]()
+        for name in ["chelsea", "astronaut"] {
+            let input = try Images.load(photo(name))
+            let vision = MaskVision.analyze(input, id: nil)
+            let size = input.extent.size
+            var edit = Edit()
+            edit.masks = LocalMask.canopy(crop: Crop(), size: size)
+            let plan = RenderPlan(edit: edit, input: size)
+            let output = plan.localEdits(input, original: input, analysis: vision)
+            let matte = LocalMask(.subject).field(size: size, vision: vision)
+            let bitmap = try Images.bitmap(output)
+            XCTAssertNotEqual(try XCTUnwrap(bitmap.dataProvider?.data) as Data,
+                              try XCTUnwrap(Images.bitmap(input).dataProvider?.data) as Data)
+            photos += [input, matte, CIImage(cgImage: bitmap)]
+            captions += ["Source", "\(vision.method) · \(vision.eyes.count) eyes", "Canopy"]
+        }
+        try attach(photos, names: captions, columns: 3, title: "47-Canopy")
+    }
+
     func testItaliaPresetsOnPhotographs() throws {
         let looks = Look.profiles.filter { $0.family == "Italia" }
         XCTAssertEqual(looks.count, 12)

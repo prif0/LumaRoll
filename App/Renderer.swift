@@ -67,12 +67,15 @@ struct RenderPlan {
     let grade: Data?
     let art: CIImage?
     let companions: [UUID: CIImage]
+    let maskID: UUID?
     let focus: CGRect
     var rect: CGRect { CGRect(origin: .zero, size: size) }
 
     init(edit: Edit, input: CGSize, date: Date = Date(), movie: Bool = false,
-         companions: [UUID: CIImage] = [:], meter: PhotoMeter? = nil) {
-        let controls = edit.resolved(using: meter)
+         companions: [UUID: CIImage] = [:], meter: PhotoMeter? = nil, maskID: UUID? = nil) {
+        self.maskID = maskID
+        var controls = edit.resolved(using: meter)
+        if movie { controls.masks = nil }
         self.edit = controls
         if let point = edit.lightPoint {
             focus = CGRect(x: point.x - 0.115, y: point.y - 0.115, width: 0.23, height: 0.23)
@@ -193,9 +196,13 @@ struct RenderPlan {
         ]).cropped(to: box)
     }
 
-    func render(_ source: CIImage, time: Double = 0) -> CIImage {
+    func basePhoto(_ source: CIImage, time: Double = 0) -> CIImage {
         let developed = develop(edit.graduatedLight(crop(lightSubject(source))), time: time)
-        let image = paint(developed, sourceSize: source.extent.size)
+        return paint(developed, sourceSize: source.extent.size)
+    }
+
+    func render(_ source: CIImage, time: Double = 0) -> CIImage {
+        let image = localEdits(basePhoto(source, time: time), original: source)
         let slots = PrintSlot.slots(edit.design.layout)
         var output = image
         if !slots.isEmpty {

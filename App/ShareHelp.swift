@@ -21,7 +21,7 @@ struct ShareHelp: View {
                         Text("Select up to 50 screenshots in Photos and tap Share → LumaRoll. Choose Framed or another profile and tap Done to save new copies.")
                         Text("If a crop is missing, open Edit profiles → ••• → Copy crop for Photos. In the share sheet, use ••• → Add a crop profile and paste it once.")
                         Text("To edit the originals, tap Import to LumaRoll, then switch back here. Choose an editor, a batch profile or AI Upscale.")
-                        Text("If you chose Copy for LumaRoll, paste here within five minutes. Your current roll gets a separate, editable copy.")
+                        Text("If you chose Copy for LumaRoll, paste here within ten minutes. Your current roll gets a separate, editable copy.")
                         PasteButton(supportedContentTypes:[.image]) { providers in
                             studio.receivePaste(providers)
                             dismiss()
@@ -39,5 +39,22 @@ struct ShareHelp: View {
             .navigationTitle("Photos & Shortcuts").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }.preferredColorScheme(.dark).tint(Palette.gold)
+    }
+}
+
+struct TransferBar: View {
+    @EnvironmentObject var studio: Studio
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("Shared photos ready", systemImage: "photo.stack")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
+            PasteButton(supportedContentTypes: [.image]) { studio.receivePaste($0) }
+                .labelStyle(.titleOnly).tint(Palette.gold).foregroundStyle(Palette.base)
+                .accessibilityIdentifier("paste-shared")
+            IconButton("Dismiss transfer", "xmark") { studio.dismissTransfer() }
+        }.padding(.leading, 15).padding(.trailing, 4).padding(.vertical, 4)
+            .background(Palette.tile, in: RoundedRectangle(cornerRadius: 15))
+            .padding(.horizontal, 12).padding(.bottom, 6)
     }
 }

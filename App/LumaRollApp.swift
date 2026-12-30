@@ -41,6 +41,9 @@ struct LumaRollApp: App {
                 .tint(Palette.gold)
                 .onAppear { studio.load(); studio.checkSharedPhotos() }
                 .onReceive(NotificationCenter.default.publisher(for: PhotoInbox.changed)) { _ in studio.checkSharedPhotos() }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    studio.checkSharedPhotos()
+                }
                 .onOpenURL { url in studio.receivePhoto(url) }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active { studio.checkSharedPhotos() } else {
@@ -55,6 +58,7 @@ struct LumaRollApp: App {
 private struct ShareSheetFixture: View {
     @EnvironmentObject private var studio: Studio
     @State private var folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    private let copying = ProcessInfo.processInfo.arguments.contains("-paste-test")
     private let importing = ProcessInfo.processInfo.arguments.contains("-import-test")
     @State private var saved = false
     @State private var providers: [NSItemProvider] = (0..<2).compactMap { _ in
@@ -71,9 +75,13 @@ private struct ShareSheetFixture: View {
         EditProfile(name: "Framed", scope: .crop, source: Edit(crop: Crop(content: CGRect(x: 0, y: 0.24, width: 1, height: 0.52))))
     ]
     var body: some View {
-        if saved && importing {
+        if saved && (importing || copying) {
             Editor().preferredColorScheme(.dark).tint(Palette.gold)
-                .onAppear { studio.load(); studio.checkDeliveries(in: folder) }
+                .onAppear {
+                    studio.load()
+                    if copying { studio.transfer = PhotoTransfer.pending() }
+                    else { studio.checkDeliveries(in: folder) }
+                }
         } else if saved { Text("Batch saved").accessibilityIdentifier("share-finished") }
         else {
             PhotoShareSheet(providers: providers, profiles: crops, inbox: importing ? folder : nil) { success in
@@ -246,6 +254,7 @@ struct Editor: View {
     @State private var showClips = false
     @State private var review: ReviewPage?
     @State private var painting = false
+    @State private var pro: Project?
     @State private var shareHelp = false
     @State private var smart = false
     @State private var smartBatch = false
@@ -260,6 +269,9 @@ struct Editor: View {
             let short = geometry.size.height < 675
             VStack(spacing: 0) {
                 header
+                if studio.transfer != nil && studio.receivedIDs.isEmpty {
+                    TransferBar()
+                }
                 if studio.current != nil {
                     PreviewCanvas(panel: panel, showingOriginal: $showingOriginal)
                         .padding(.horizontal, short ? 8 : 14)
@@ -282,6 +294,7 @@ struct Editor: View {
                             case .color: ColorPanel()
                             case .crop: CropPanel()
                             case .design: DesignPanel(editText: $showText, customize: $showDesign)
+                            case .pro: EmptyView()
                             case .motion: MotionPanel(showClips: $showClips)
                             }
                         }
@@ -333,6 +346,9 @@ struct Editor: View {
         .sheet(isPresented: $showText) { CaptionView(design: studio.edit.design) }
         .sheet(isPresented: $showDesign) { DesignOptions() }
         .sheet(isPresented: $showClips) { TrimView() }
+        .fullScreenCover(item: $pro) { item in
+            ProWorkspace(project: item)
+        }
         .fullScreenCover(isPresented: $painting) {
             BrushWorkspace(existing: studio.edit.strokes ?? [])
         }
@@ -397,6 +413,9 @@ struct Editor: View {
                 let ids = studio.receivedIDs
                 studio.receivedIDs = []
                 switch action {
+                case .pro:
+                    changeMode(false)
+                    pro = studio.current
                 case .edit: changeMode(false)
                 case .smart: changeMode(true)
                 case .batch(let source):
@@ -523,7 +542,7 @@ struct Editor: View {
     }
 
     private var panelStrip: some View {
-        let choices = Panel.allCases.filter { $0 != .design && ($0 != .motion || studio.hasVideo) }
+        let choices = Panel.allCases.filter { $0 != .design && ($0 != .motion || studio.hasVideo) && ($0 != .pro || !studio.hasVideo) }
         return GeometryReader { g in
             let slot = max(48, (g.size.width - 10) / CGFloat(choices.count))
             ScrollViewReader { scroller in
@@ -533,6 +552,11 @@ struct Editor: View {
                             let selected = panel == tool
                             Button {
                                 showingOriginal = false
+                                if tool == .pro {
+                                    studio.picker = nil
+                                    pro = studio.current
+                                    return
+                                }
                                 withAnimation(reducedMotion ? nil : .easeOut(duration: 0.18)) {
                                     panel = tool
                                     scroller.scrollTo(tool, anchor: .center)
@@ -544,7 +568,7 @@ struct Editor: View {
                                     Text(tool.rawValue).font(.caption2.weight(selected ? .bold : .medium))
                                         .lineLimit(1).minimumScaleFactor(0.8)
                                 }
-                                .foregroundStyle(selected ? Palette.gold : Palette.muted)
+                                .foregroundStyle(selected || tool == .pro ? Palette.gold : Palette.muted)
                                 .frame(width: slot, height: 60)
                                 .overlay(alignment: .top) {
                                     if selected { Capsule().fill(Palette.gold).frame(width: 20, height: 2) }

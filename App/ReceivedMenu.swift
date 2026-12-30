@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct ReceivedMenu: View {
-    enum Action { case edit, smart, batch(BatchSource), upscale, close }
+    enum Action { case pro, edit, smart, batch(BatchSource), upscale, close }
     @EnvironmentObject var studio: Studio
     let select: (Action) -> Void
     private var count: Int { studio.receivedIDs.count }
@@ -33,6 +33,7 @@ struct ReceivedMenu: View {
                         }
                         row(count > 1 ? "Edit first photo" : "Full editor", "slider.horizontal.3", .edit,
                             primary: count == 1 && framed == nil)
+                        if count == 1 { row("Pro masks", "square.3.layers.3d", .pro).disabled(!studio.editable) }
                         row(count > 1 ? "Smart mode for first photo" : "Smart mode", "wand.and.stars", .smart)
                         if count == 1 { row("Batch Edit", "square.stack", .batch(.smart)) }
                         row("AI Upscale", "arrow.up.left.and.arrow.down.right", .upscale)
@@ -40,7 +41,7 @@ struct ReceivedMenu: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxWidth: 520)
-                .frame(height: min(bounds.size.height * 0.82, framed == nil ? 316 : 378))
+                .frame(height: min(bounds.size.height * 0.82, (framed == nil ? 316 : 378) + (count == 1 ? 54 : 0)))
                 .foregroundStyle(Palette.ink).background(Palette.surface, in: RoundedRectangle(cornerRadius: 27))
                 .padding(10)
             }

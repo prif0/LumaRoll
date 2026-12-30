@@ -24,7 +24,7 @@ actor PreviewEngine {
             input = source
         }
         let plan = RenderPlan(edit: project.edit, input: input.extent.size, date: project.created,
-                              companions: extras, meter: project.meter)
+                              companions: extras, meter: project.meter, maskID: project.id)
         try Task.checkCancellation()
         return try Images.bitmap(plan.render(input, time: time))
     }
@@ -88,6 +88,7 @@ final class Studio: ObservableObject {
     private var observer: Any?
     private var dirty = false
     private var incoming: [(PickedMedia,URL?,UUID?)] = []
+    @Published var transfer: Int?
     @Published var receivedIDs = Set<UUID>()
     private var deliveries = [URL]()
     private var draining = false
@@ -616,7 +617,12 @@ extension Studio {
     }
 
     func checkSharedPhotos() {
-        guard !locked, store.root == MediaStore().root else { return }
+        guard !locked else { return }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-isolated-library") { return }
+        #endif
+        transfer = PhotoTransfer.pending()
+        checkDeliveries(in: store.root.appendingPathComponent("PasteInbox", isDirectory: true))
         checkDeliveries(in: PhotoInbox.local)
         if let group = PhotoInbox.folder { checkDeliveries(in: group) }
     }
@@ -636,18 +642,28 @@ extension Studio {
         drainIncoming()
     }
 
+    func dismissTransfer() {
+        if let transfer { UserDefaults.standard.set(transfer, forKey: PhotoTransfer.lastHandled) }
+        transfer = nil
+    }
+
     func receivePaste(_ providers: [NSItemProvider]) {
-        guard !providers.isEmpty, !locked else { return }
+        guard !providers.isEmpty, !locked, importMessage == nil else { return }
         let job = PhotoShareJob()
-        Task {
-            defer { job.cleanUp() }
+        let ticket = transfer
+        importMessage = "Receiving shared photos"
+        importTask = Task {
+            defer { job.cleanUp(); importMessage = nil; drainIncoming() }
             do {
-                let urls = try await job.stage(providers) { _ in }
+                let urls = try await PhotoTransfer.stage(providers, directory: job.directory)
+                try Task.checkCancellation()
+                let inbox = store.root.appendingPathComponent("PasteInbox", isDirectory: true)
                 try await Task.detached(priority: .userInitiated) {
-                    try PhotoDelivery.publish(urls, in: PhotoInbox.local)
+                    try PhotoDelivery.publish(urls, in: inbox)
                 }.value
-                checkDeliveries(in: PhotoInbox.local)
-            } catch { self.error = error.localizedDescription }
+                if ticket == transfer { dismissTransfer() }
+                checkDeliveries(in: inbox)
+            } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }
     }
 

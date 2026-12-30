@@ -35,6 +35,50 @@ final class EditorTests: XCTestCase {
         add(file)
     }
 
+    func testCopyFallbackAppearsInEditor() {
+        app.terminate()
+        app.launchArguments = ["-isolated-library", "-share-sheet-test", "-paste-test"]
+        app.launch()
+        hit("share-import")
+        let paste = app.buttons.matching(NSPredicate(format: "identifier == 'paste-shared' OR label == 'Paste'")).firstMatch
+        guard paste.waitForExistence(timeout: 18) else {
+            capture("PasteMissing")
+            attachTree("Missing Paste")
+            return XCTFail("Transfer control did not appear")
+        }
+        capture("46-Paste")
+        paste.tap()
+        let ready = app.staticTexts["import-ready"]
+        XCTAssertTrue(ready.waitForExistence(timeout: 35))
+        XCTAssertEqual(ready.label, "2 photos imported")
+    }
+
+    func testProLayersAndUndo() {
+        hit("tool-Pro")
+        XCTAssertTrue(app.buttons["pro-canopy"].waitForExistence(timeout: 8))
+        capture("43-Pro")
+        hit("new-Radial")
+        let apply = app.buttons["pro-apply"]
+        XCTAssertTrue(apply.waitForExistence(timeout: 8))
+        waitUntilEnabled(apply)
+        capture("44-Radial")
+        hit("pro-refine")
+        XCTAssertTrue(app.sliders["local-Feather"].waitForExistence(timeout: 6))
+        app.sliders["local-Feather"].adjust(toNormalizedSliderPosition: 0.8)
+        hit("pro-refine")
+        hit("pro-add")
+        hit("Linear")
+        waitUntilEnabled(apply)
+        capture("45-Layers")
+        hit("pro-undo")
+        waitUntilEnabled(apply)
+        apply.tap()
+        XCTAssertTrue(app.buttons["tool-Pro"].waitForExistence(timeout: 10))
+        hit("undo")
+        hit("tool-Pro")
+        XCTAssertTrue(app.buttons["pro-canopy"].waitForExistence(timeout: 6))
+    }
+
     func testShareImportOpensFramedMenu() {
         app.terminate()
         app.launchArguments = ["-isolated-library", "-share-sheet-test", "-import-test"]

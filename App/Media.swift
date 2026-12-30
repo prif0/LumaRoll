@@ -146,7 +146,7 @@ struct MediaStore {
         let extras = try companions(for: project, in: all, side: side)
         let reading = project.edit.needsMeter ? try await meter(for: project) : nil
         let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created,
-                              companions: extras, meter: reading)
+                              companions: extras, meter: reading, maskID: project.id)
         return try Images.bitmap(plan.render(source))
     }
 
@@ -168,7 +168,7 @@ struct MediaStore {
             try autoreleasepool {
                 let source = try Images.load(sourceURL)
                 let plan = RenderPlan(edit: project.edit, input: source.extent.size, date: project.created,
-                                      companions: extras, meter: project.meter)
+                                      companions: extras, meter: project.meter, maskID: project.id)
                 // Re-encoding must not carry camera IDs, original GPS or EXIF orientation
                 // into a shared file. Orientation has already been applied to the pixels.
                 let rendered = plan.render(source)

@@ -72,7 +72,7 @@ struct PhotoShareSheet: View {
                             .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                             .foregroundStyle(ink).background(gold, in: Capsule())
                     }.accessibilityIdentifier("share-import")
-                    Text(inbox == nil ? "Then open LumaRoll → ☰ → Photos & Shortcuts → Paste."
+                    Text(inbox == nil ? "Replaces your clipboard. Open LumaRoll and tap Paste within 10 minutes."
                          : "Switch to LumaRoll after import to edit these originals.")
                         .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -99,6 +99,12 @@ struct PhotoShareSheet: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if inbox != nil {
+                            Button("Copy for LumaRoll instead", systemImage: "doc.on.doc") {
+                                do { try PhotoTransfer.copy(files); close(true) }
+                                catch { errorText = error.localizedDescription }
+                            }.disabled(files.isEmpty)
+                        }
                         Button("Add a crop profile", systemImage: "crop") { showSetup = true }
                         if !manual.isEmpty {
                             Button("Remove pasted crops", role: .destructive) {
@@ -262,21 +268,7 @@ struct PhotoShareSheet: View {
                 if let inbox {
                     try await publish(files, to: inbox)
                 } else {
-                    var bytes = 0
-                    var items = [[String: Any]]()
-                    for url in files {
-                        let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                        bytes += size
-                        guard size > 0, bytes <= 20 * 1024 * 1024,
-                              let type = UTType(filenameExtension: url.pathExtension) else {
-                            errorText = "For more than 20 MB, use the Edit Photos in LumaRoll shortcut or import from the app."
-                            return
-                        }
-                        items.append([type.identifier: try Data(contentsOf: url, options: .mappedIfSafe)])
-                    }
-                    try Task.checkCancellation()
-                    UIPasteboard.general.setItems(items,
-                        options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 300)])
+                    try PhotoTransfer.copy(files)
                 }
                 close(true)
             } catch {

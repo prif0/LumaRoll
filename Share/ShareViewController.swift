@@ -7,8 +7,11 @@ final class ShareViewController: UIViewController {
         let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         let providers = (try? PhotoShareJob.providers(in: items)) ?? []
         let group = ShareProfiles.group
+        // Only offer direct delivery after the main app has written a profile list
+        // into this exact container. A sideloader may remap either entitlement.
+        let connected = group.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("ShareProfiles.json").path) } ?? false
         let sheet = PhotoShareSheet(providers: providers, profiles: ShareProfiles.read(from: group),
-            inbox: group?.appendingPathComponent("Incoming", isDirectory: true)) { [weak self] success in
+            inbox: connected ? group?.appendingPathComponent("Incoming", isDirectory: true) : nil) { [weak self] success in
                 if success {
                     self?.extensionContext?.completeRequest(returningItems: nil)
                 } else {

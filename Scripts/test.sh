@@ -28,14 +28,15 @@ xcrun simctl addmedia "$device" Tests/Portrait.mp4 App/Amalfi.png
 scope=()
 if [[ "${FOCUSED:-false}" == true ]]; then
   scope=(
-    -only-testing:LumaRollTests/StageElevenTests
+    -only-testing:LumaRollTests/ProTests
+    -only-testing:LumaRollTests/PhotoGradeTests/testCanopyOnRealPhotos
+    -only-testing:LumaRollTests/PhotoGradeTests/testBrushOnPhotograph
+    -only-testing:LumaRollTests/StageElevenTests/testDeliveryOrderAtomicityAndReactivation
     -only-testing:LumaRollTests/ShareBatchTests
-    -only-testing:LumaRollTests/LumaRollTests/testSharedPhotoUsesRollProfileAndDoesNotDuplicate
-    -only-testing:LumaRollUITests/EditorTests/testDrawerEffectsAndUpscale
+    -only-testing:LumaRollUITests/EditorTests/testCopyFallbackAppearsInEditor
+    -only-testing:LumaRollUITests/EditorTests/testProLayersAndUndo
     -only-testing:LumaRollUITests/EditorTests/testShareImportOpensFramedMenu
     -only-testing:LumaRollUITests/EditorTests/testZShareSheetFramedBatchSavesCopies
-    -only-testing:LumaRollUITests/EditorTests/testSmartModeAndBatchEdit
-    -only-testing:LumaRollUITests/EditorTests/testAppearanceAndCopiedBatch
   )
 fi
 xcodebuild -project LumaRoll.xcodeproj -scheme LumaRoll -configuration Debug \

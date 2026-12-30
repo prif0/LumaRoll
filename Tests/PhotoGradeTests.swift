@@ -58,6 +58,18 @@ final class PhotoGradeTests: XCTestCase {
             let plan = RenderPlan(edit: edit, input: size)
             let output = plan.localEdits(input, original: input, analysis: vision)
             let matte = LocalMask(.subject).field(size: size, vision: vision)
+            let fallback = try XCTUnwrap(SubjectFallback.predict(try Images.bitmap(input)))
+            for field in [fallback, matte] {
+                var luminance = [UInt8](repeating: 0, count: 100 * 100 * 4)
+                let small = field.sized(CGSize(width: 100, height: 100))
+                luminance.withUnsafeMutableBytes { raw in
+                    Images.context.render(small, toBitmap: raw.baseAddress!, rowBytes: 400,
+                                          bounds: small.extent, format: .RGBA8, colorSpace: ColorLab.space)
+                }
+                let count = stride(from: 0, to: luminance.count, by: 4).filter { luminance[$0] > 160 }.count
+                XCTAssertGreaterThan(count, 1600, "Tiny fallback region on " + name)
+                XCTAssertLessThan(count, 9300, "Mask selected the whole " + name + " photo")
+            }
             let bitmap = try Images.bitmap(output)
             XCTAssertNotEqual(try XCTUnwrap(bitmap.dataProvider?.data) as Data,
                               try XCTUnwrap(Images.bitmap(input).dataProvider?.data) as Data)

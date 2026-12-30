@@ -52,6 +52,9 @@ targets:
       - App/AutoTone.swift
       - App/ColorLab.swift
       - App/PaintStroke.swift
+      - App/SubjectMatte.mlmodel
+      - App/U2Net.txt
+      - App/rembg.txt
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.prif0.lumaroll.share

@@ -10,6 +10,16 @@ Sign the IPA locally with your preferred tool, such as [Sideloadly](https://side
 
 [Free Apple provisioning](https://developer.apple.com/help/account/basics/about-your-developer-account) expires after seven days. Refresh the app before expiry. Keep your signing identity and bundle ID consistent for updates. Deleting the app removes its local project library, so save important exports to Photos or Files first.
 
+## Pro masks for still photos
+
+Choose **Full editor → Pro**. Each layer has its own exposure, highlights, shadows, temperature, contrast, clarity, texture, dehaze and saturation. Tap the half circle for the red mask overlay. Choose **Refine** for feathering, strength, brush and eraser. Layer options include hiding, inverting, duplicating or deleting the selection. Apply commits the stack as a single edit.
+
+- **Canopy** combines a darker background, a bottom gradient, warm light from above, subject texture and eye highlights. Use **+ → Canopy** to replace an existing stack after confirmation.
+- **Subject** and **Background** use Apple Vision. When the outline is unavailable the app tries a soft attention mask. You can paint the missing areas.
+- **Eyes** tries human landmarks and animal pose detection. Tap the eyes to replace a missed selection with manual points. Tap a manual point again to remove it.
+- **Linear** fades from the start to the end of a drag. **Radial** draws a soft circle from the center outward. **Brush** is a freehand mask.
+- **Entire edit** profiles carry mask layers. Smart selections run on each new photo. Manual marks keep their positions relative to the upright source. Check the result before saving a batch.
+
 ## Edit
 
 - Tap **+** to choose up to 50 photos and clips at a time. Use the bundled Amalfi sample to practice. Tap the grid to reopen projects.

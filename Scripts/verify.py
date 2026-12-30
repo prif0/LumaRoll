@@ -27,10 +27,13 @@ def verify(path):
         assert any(p.startswith(prefix + "PhotoDetail.mlmodelc/") for p in names)
         assert prefix + "Waifu2x.txt" in names
         assert any(p.startswith(prefix + "PhotoNatural.mlmodelc/") for p in names)
-        assert not any(".mlmodelc/" in p and "PlugIns/" in p for p in names)
+        assert not any(".mlmodelc/" in p and "PlugIns/" in p and "SubjectMatte" not in p for p in names)
         assert prefix + "PrivacyInfo.xcprivacy" in names
         assert not any("_CodeSignature/" in p or p.endswith((".mobileprovision", ".p12", ".xctest", ".mp4")) for p in names)
         extension = prefix + "PlugIns/LumaRollShare.appex/"
+        for target in [prefix, extension]:
+            assert any(p.startswith(target+"SubjectMatte.mlmodelc/") and p.endswith(".weights") for p in names)
+            assert target+"U2Net.txt" in names and target+"rembg.txt" in names
         share = plistlib.loads(zf.read(extension+"Info.plist"))
         assert share["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".share"
         assert share["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services"

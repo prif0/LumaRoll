@@ -8,7 +8,7 @@ struct EyeSpot {
 }
 
 final class MaskVision {
-    enum Method { case outline, attention, unavailable }
+    enum Method { case outline, offline, attention, unavailable }
     let matte: CIImage?
     let method: Method
     let eyes: [EyeSpot]
@@ -42,7 +42,11 @@ final class MaskVision {
                 selection = CIImage(cvPixelBuffer: mask, options: [.colorSpace: NSNull()])
                 method = .outline
             }
-        } catch { /* Try saliency on devices without a foreground model. */ }
+        } catch { /* Some devices have no Vision foreground model. */ }
+        if selection == nil, let fallback = SubjectFallback.predict(photo) {
+            selection = fallback
+            method = .offline
+        }
         if selection == nil {
             let request = VNGenerateAttentionBasedSaliencyImageRequest()
             try? handler.perform([request])
